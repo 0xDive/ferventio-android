@@ -1,0 +1,2 @@
+# Synthetic JWT in redactsIrcOAuthAndJwtValues, split into parts in 483fb23.
+a3d7fd3377709a3b13fac5068a6760058fcd93b3:shared/src/commonTest/kotlin/io/ferventio/shared/security/SensitiveDataRedactorTest.kt:jwt:34
