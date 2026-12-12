@@ -3,7 +3,7 @@
 **Effective date:** 12 December 2026
 **App:** Ferventio for Android and iOS
 
-The official server serves the [Russian policy](https://ferventio.godive.dev/privacy) and [English policy](https://ferventio.godive.dev/privacy/en) after deployment. Verify both public pages before a release. The contact for these builds is contact@godive.dev. An offline in-app copy can optionally be exposed under **Settings → About → Privacy Policy** for builds that enable it.
+The official server serves the [Russian policy](https://ferventio.godive.dev/privacy) and [English policy](https://ferventio.godive.dev/privacy/en) after deployment. Verify both public pages before a release. Dive operates the official service and can be reached at contact@godive.dev. An offline in-app copy can optionally be exposed under **Settings → About → Privacy Policy** for builds that enable it.
 
 Before publishing a release, configure the operator and verify the contact, URL and offline copy in Android Gradle properties and iOS build settings. For example, an alternative distribution might use
 

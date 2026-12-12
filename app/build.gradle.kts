@@ -32,8 +32,9 @@ val firebaseProjectId = providers.gradleProperty("FERVENTIO_FIREBASE_PROJECT_ID"
 val firebaseApiKey = providers.gradleProperty("FERVENTIO_FIREBASE_API_KEY").orElse("").get()
 val firebaseSenderId = providers.gradleProperty("FERVENTIO_FIREBASE_SENDER_ID").orElse("").get()
 val crashlyticsMappingId = providers.gradleProperty("FERVENTIO_CRASHLYTICS_MAPPING_ID").orElse("").get()
-val privacyOperatorName = providers.gradleProperty("FERVENTIO_PRIVACY_OPERATOR_NAME").orElse("").get()
 val officialServer = ferventioServerUrl.trimEnd('/') == productionFerventioServerUrl
+val privacyOperatorName = providers.gradleProperty("FERVENTIO_PRIVACY_OPERATOR_NAME")
+    .orElse(if (officialServer) "Dive" else "").get()
 val configuredPrivacyContact = providers.gradleProperty("FERVENTIO_PRIVACY_CONTACT")
     .orElse(if (officialServer) "contact@godive.dev" else "").get()
 val configuredPrivacyPolicyUrl = providers.gradleProperty("FERVENTIO_PRIVACY_POLICY_URL")
@@ -73,8 +74,8 @@ android {
         applicationId = "io.ferventio.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 93
-        versionName = "0.0.5"
+        versionCode = 94
+        versionName = "0.0.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
