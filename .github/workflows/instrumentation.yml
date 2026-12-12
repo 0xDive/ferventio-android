@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-instrumentation-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-instrumentation-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   device-tests:
@@ -29,6 +29,8 @@ jobs:
           java-version: '25'
 
       - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
@@ -48,4 +50,4 @@ jobs:
           api-level: 36
           arch: x86_64
           profile: pixel_6
-          script: ./gradlew :core:database:connectedDebugAndroidTest :app:connected${{ matrix.flavor }}DebugAndroidTest --no-configuration-cache --stacktrace
+          script: ./gradlew ${{ matrix.flavor == 'Foss' && ':core:database:connectedDebugAndroidTest' || '' }} :app:connected${{ matrix.flavor }}DebugAndroidTest --no-configuration-cache --stacktrace

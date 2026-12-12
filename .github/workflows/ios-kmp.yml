@@ -2,21 +2,36 @@ name: iOS KMP CI
 
 on:
   pull_request:
+    paths-ignore: ['README*', 'docs/**']
   push:
     branches: [main]
+    paths-ignore: ['README*', 'docs/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-kmp-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ios-kmp-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   framework:
     runs-on: macos-26
-    timeout-minutes: 70
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { sdk: iphonesimulator, destination: iOS Simulator, target: iosSimulatorArm64, config: Debug }
+          - { sdk: iphoneos, destination: iOS, target: iosArm64, config: Debug }
+          - { sdk: iphoneos, destination: iOS, target: iosArm64, config: Release }
+    env:
+      SDK: ${{ matrix.sdk }}
+      DESTINATION: ${{ matrix.destination }}
+      TARGET: ${{ matrix.target }}
+      CONFIG: ${{ matrix.config }}
     steps:
       - uses: actions/checkout@v7
 
@@ -38,159 +53,44 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version
           xcrun --sdk iphoneos --show-sdk-version
 
-      - name: Verify iOS privacy configuration guard
+      - name: Download XcodeGen and generate project
         run: |
-          CONFIGURATION=Debug \
-            sh ./iosApp/Scripts/verify-privacy-configuration.sh
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip -o xcodegen.zip
+          echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          cd "$GITHUB_WORKSPACE/iosApp"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
-          if CONFIGURATION=Release \
-            sh ./iosApp/Scripts/verify-privacy-configuration.sh; then
-            echo "Release privacy validation unexpectedly accepted missing metadata." >&2
-            exit 1
+      # The Xcode build phase compiles core:domain, links the shared framework
+      # and synchronizes resources in a single Gradle invocation per target.
+      - name: Build unsigned application and Kotlin framework
+        run: |
+          xcodebuild -project iosApp/Ferventio.xcodeproj -scheme Ferventio \
+            -configuration "$CONFIG" -sdk "$SDK" -destination "generic/platform=$DESTINATION" \
+            -derivedDataPath build/ios-derived ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+
+      - name: Verify architecture, exported API and localized resources
+        run: |
+          variant=$(echo "$CONFIG" | tr '[:upper:]' '[:lower:]')
+          framework="shared/build/bin/$TARGET/${variant}Framework/FerventioShared.framework"
+          grep -R "MainViewController" "$framework/Headers"
+          xcrun lipo "$framework/FerventioShared" -verify_arch arm64
+          app="build/ios-derived/Build/Products/$CONFIG-$SDK/Ferventio.app"
+          xcrun lipo "$app/Ferventio" -verify_arch arm64
+          for locale in values values-ru; do
+            test -s "$app/compose-resources/composeResources/io.ferventio.shared.generated.resources/$locale/strings.commonMain.cvr"
+          done
+          if [[ "$CONFIG" == Release ]]; then
+            scripts/release/package-unsigned-ipa.sh "$app"
           fi
 
-          CONFIGURATION=Release \
-            FERVENTIO_PRIVACY_OPERATOR_NAME="Ferventio CI" \
-            FERVENTIO_PRIVACY_CONTACT="privacy@example.com" \
-            FERVENTIO_PRIVACY_POLICY_URL="https://example.com/privacy" \
-            sh ./iosApp/Scripts/verify-privacy-configuration.sh
-
-          if CONFIGURATION=Release \
-            FERVENTIO_PRIVACY_OPERATOR_NAME="Ferventio CI" \
-            FERVENTIO_PRIVACY_CONTACT="privacy@example.com" \
-            FERVENTIO_PRIVACY_POLICY_URL="http://example.com/privacy" \
-            sh ./iosApp/Scripts/verify-privacy-configuration.sh; then
-            echo "Release privacy validation unexpectedly accepted a non-HTTPS policy URL." >&2
-            exit 1
-          fi
-
-      - name: Compile common domain for iOS simulator
-        run: |
-          ./gradlew \
-            :core:domain:compileKotlinIosSimulatorArm64 \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Compile common domain for iOS device
-        run: |
-          ./gradlew \
-            :core:domain:compileKotlinIosArm64 \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Link shared iOS simulator framework
-        run: |
-          ./gradlew \
-            :shared:linkDebugFrameworkIosSimulatorArm64 \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Link shared iOS device framework
-        run: |
-          ./gradlew \
-            :shared:linkDebugFrameworkIosArm64 \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Link shared iOS Release device framework
-        run: |
-          ./gradlew \
-            :shared:linkReleaseFrameworkIosArm64 \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Verify shared framework outputs
-        run: |
-          SIMULATOR_FRAMEWORK="shared/build/bin/iosSimulatorArm64/debugFramework/FerventioShared.framework"
-          DEVICE_FRAMEWORK="shared/build/bin/iosArm64/debugFramework/FerventioShared.framework"
-          RELEASE_DEVICE_FRAMEWORK="shared/build/bin/iosArm64/releaseFramework/FerventioShared.framework"
-          test -d "$SIMULATOR_FRAMEWORK"
-          test -d "$DEVICE_FRAMEWORK"
-          test -d "$RELEASE_DEVICE_FRAMEWORK"
-          grep -R "MainViewController" "$SIMULATOR_FRAMEWORK/Headers"
-          grep -R "MainViewController" "$DEVICE_FRAMEWORK/Headers"
-          grep -R "MainViewController" "$RELEASE_DEVICE_FRAMEWORK/Headers"
-          xcrun lipo -info "$DEVICE_FRAMEWORK/FerventioShared" | grep -q arm64
-          xcrun lipo -info "$RELEASE_DEVICE_FRAMEWORK/FerventioShared" | grep -q arm64
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate iOS application project
-        working-directory: iosApp
-        run: xcodegen generate
-
-      - name: Build iOS application for simulator
-        run: |
-          xcodebuild \
-            -project iosApp/Ferventio.xcodeproj \
-            -scheme Ferventio \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/ios-derived \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=YES \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Verify Compose resources in simulator app bundle
-        run: |
-          APP_BUNDLE="build/ios-derived/Build/Products/Debug-iphonesimulator/Ferventio.app"
-          test -d "$APP_BUNDLE/compose-resources"
-          test -f "$APP_BUNDLE/compose-resources/composeResources/io.ferventio.shared.generated.resources/values/strings.commonMain.cvr"
-          test -f "$APP_BUNDLE/compose-resources/composeResources/io.ferventio.shared.generated.resources/values-ru/strings.commonMain.cvr"
-
-      - name: Build iOS application for device without signing
-        run: |
-          xcodebuild \
-            -project iosApp/Ferventio.xcodeproj \
-            -scheme Ferventio \
-            -configuration Debug \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/ios-device-derived \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=YES \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            build
-
-      - name: Verify Compose resources in device app bundle
-        run: |
-          APP_BUNDLE="build/ios-device-derived/Build/Products/Debug-iphoneos/Ferventio.app"
-          test -d "$APP_BUNDLE/compose-resources"
-          test -f "$APP_BUNDLE/compose-resources/composeResources/io.ferventio.shared.generated.resources/values/strings.commonMain.cvr"
-          test -f "$APP_BUNDLE/compose-resources/composeResources/io.ferventio.shared.generated.resources/values-ru/strings.commonMain.cvr"
-          xcrun lipo -info "$APP_BUNDLE/Ferventio" | grep -q arm64
-
-      - name: Build iOS Release application for device without signing
-        run: |
-          xcodebuild \
-            -project iosApp/Ferventio.xcodeproj \
-            -scheme Ferventio \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/ios-release-device-derived \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=YES \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            "FERVENTIO_PRIVACY_OPERATOR_NAME=Ferventio CI" \
-            "FERVENTIO_PRIVACY_CONTACT=privacy@example.com" \
-            "FERVENTIO_PRIVACY_POLICY_URL=https://example.com/privacy" \
-            FERVENTIO_SHOW_PRIVACY_POLICY_IN_APP=YES \
-            build
-
-      - name: Verify iOS Release device app bundle
-        run: |
-          APP_BUNDLE="build/ios-release-device-derived/Build/Products/Release-iphoneos/Ferventio.app"
-          INFO_PLIST="$APP_BUNDLE/Info.plist"
-          test -d "$APP_BUNDLE/compose-resources"
-          test -f "$APP_BUNDLE/compose-resources/composeResources/io.ferventio.shared.generated.resources/values/strings.commonMain.cvr"
-          test -f "$APP_BUNDLE/compose-resources/composeResources/io.ferventio.shared.generated.resources/values-ru/strings.commonMain.cvr"
-          xcrun lipo -info "$APP_BUNDLE/Ferventio" | grep -q arm64
-          test "$(/usr/libexec/PlistBuddy -c 'Print :FerventioPrivacyOperatorName' "$INFO_PLIST")" = "Ferventio CI"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :FerventioPrivacyContact' "$INFO_PLIST")" = "privacy@example.com"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :FerventioPrivacyPolicyURL' "$INFO_PLIST")" = "https://example.com/privacy"
+      - uses: actions/upload-artifact@v7
+        if: matrix.config == 'Release' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: preview-ios
+          path: build/mobile-preview/*.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

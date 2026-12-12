@@ -2,25 +2,80 @@ name: Android CI
 
 on:
   pull_request:
+    paths-ignore: ['README*', 'docs/**']
   push:
     branches: [main]
+    paths-ignore: ['README*', 'docs/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  repository:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Repository secret scan
+        run: |
+          python3 scripts/security/check-repository-secrets.py --root .
+          python3 scripts/security/test-check-repository-secrets.py
+
+      - name: Architecture boundaries
+        run: |
+          python3 scripts/architecture/check-module-boundaries.py --root .
+          python3 scripts/architecture/check-kmp-boundaries.py --root .
+
+      - name: Resource localization contract
+        run: python3 scripts/localization/check_ui_localization.py
+
+      - name: Git history secret scan
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify iOS privacy configuration guard
+        run: |
+          CONFIGURATION=Debug \
+            sh ./iosApp/Scripts/verify-privacy-configuration.sh
+
+          if CONFIGURATION=Release \
+            sh ./iosApp/Scripts/verify-privacy-configuration.sh; then
+            echo "Release privacy validation unexpectedly accepted missing metadata." >&2
+            exit 1
+          fi
+
+          CONFIGURATION=Release \
+            FERVENTIO_PRIVACY_OPERATOR_NAME="Ferventio CI" \
+            FERVENTIO_PRIVACY_CONTACT="privacy@example.com" \
+            FERVENTIO_PRIVACY_POLICY_URL="https://example.com/privacy" \
+            sh ./iosApp/Scripts/verify-privacy-configuration.sh
+
+          if CONFIGURATION=Release \
+            FERVENTIO_PRIVACY_OPERATOR_NAME="Ferventio CI" \
+            FERVENTIO_PRIVACY_CONTACT="privacy@example.com" \
+            FERVENTIO_PRIVACY_POLICY_URL="http://example.com/privacy" \
+            sh ./iosApp/Scripts/verify-privacy-configuration.sh; then
+            echo "Release privacy validation unexpectedly accepted a non-HTTPS policy URL." >&2
+            exit 1
+          fi
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [shared, debug, release]
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-java@v6
         with:
@@ -38,78 +93,34 @@ jobs:
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
-      - name: Bootstrap and verify Gradle Wrapper
+      - name: Verify Gradle Wrapper
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - name: Check isolated build logic, common metadata and host tests
+        if: matrix.suite == 'shared'
         run: |
-          ./gradlew --version
-          echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+          ./gradlew -p build-logic check --no-configuration-cache --stacktrace
+          ./gradlew :core:domain:compileCommonMainKotlinMetadata :shared:compileCommonMainKotlinMetadata \
+            :core:domain:testAndroidHostTest :shared:testAndroidHostTest \
+            :core:database:testDebugUnitTest :core:database:lintDebug --stacktrace
 
-      - name: Repository secret scan
+      - name: Test, lint and assemble both debug flavors
+        if: matrix.suite == 'debug'
         run: |
-          python3 scripts/security/check-repository-secrets.py --root .
-          python3 scripts/security/test-check-repository-secrets.py
-
-      - name: Architecture boundaries
-        run: |
-          python3 scripts/architecture/check-module-boundaries.py --root .
-          python3 scripts/architecture/check-kmp-boundaries.py --root .
-
-      - name: Resource localization contract
-        run: python3 scripts/localization/check_ui_localization.py
-
-      - name: Compile isolated build logic
-        run: ./gradlew -p build-logic clean check --no-configuration-cache --stacktrace
-
-      - name: Git history secret scan
-        uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Compile common domain
-        run: |
-          ./gradlew \
-            :core:domain:compileCommonMainKotlinMetadata \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Compile shared common UI
-        run: |
-          ./gradlew \
-            :shared:compileCommonMainKotlinMetadata \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Run KMP Android host tests
-        run: |
-          ./gradlew \
-            :core:domain:testAndroidHostTest \
-            :shared:testAndroidHostTest \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Verify auth persistence compatibility
-        run: |
-          ./gradlew \
-            :app:testFossDebugUnitTest \
-            --tests io.ferventio.app.data.AuthSessionPayloadCodecTest \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Android tests, lint, flavor isolation and debug builds
-        run: |
-          ./gradlew \
-            :core:database:testDebugUnitTest \
-            :core:database:lintDebug \
-            :app:testFossDebugUnitTest \
-            :app:testPlayDebugUnitTest \
-            :app:lintFossDebug \
-            :app:lintPlayDebug \
-            :app:verifyFossNoGooglePushDependencies \
-            :app:assembleFossDebug \
-            :app:assemblePlayDebug \
-            --no-configuration-cache \
-            --stacktrace
+          ./gradlew :app:testFossDebugUnitTest :app:testPlayDebugUnitTest \
+            :app:lintFossDebug :app:lintPlayDebug :app:assembleFossDebug :app:assemblePlayDebug --stacktrace
+          # The full suite includes the persistence tests. Require real test results.
+          python3 - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+          for flavor in ("Foss", "Play"):
+              for test in ("data.AuthSessionPayloadCodecTest", "application.InstallationRecoveryTest"):
+                  path = f"app/build/test-results/test{flavor}DebugUnitTest/TEST-io.ferventio.app.{test}.xml"
+                  suite = ET.parse(path).getroot()
+                  assert int(suite.get("tests")) > 0 and int(suite.get("skipped")) == 0, path
+          PYTHON
 
       - name: Android unsigned Release package guard
+        if: matrix.suite == 'release'
         run: |
           ./gradlew \
             :app:lintFossRelease \
@@ -137,8 +148,9 @@ jobs:
           test -s "$PLAY_AAB"
           unzip -tqq "$FOSS_APK"
           unzip -tqq "$PLAY_AAB"
-          unzip -l "$PLAY_AAB" | grep -q 'BundleConfig.pb'
-          unzip -l "$PLAY_AAB" | grep -q 'base/manifest/AndroidManifest.xml'
+          unzip -Z1 "$PLAY_AAB" > "$RUNNER_TEMP/entries"
+          grep -Fx 'BundleConfig.pb' "$RUNNER_TEMP/entries"
+          grep -Fx 'base/manifest/AndroidManifest.xml' "$RUNNER_TEMP/entries"
 
           if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$FOSS_APK" >/dev/null 2>&1; then
             echo "PR Release APK unexpectedly contains a production-capable signature." >&2

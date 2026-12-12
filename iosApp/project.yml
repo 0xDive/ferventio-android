@@ -30,13 +30,9 @@ targets:
           esac
           ./gradlew \
             ":shared:link${CONFIGURATION}Framework${KOTLIN_FRAMEWORK_TARGET}" \
+            :shared:syncComposeResourcesForIos \
             --no-configuration-cache \
             --stacktrace
-        basedOnDependencyAnalysis: false
-      - name: Sync Compose resources
-        script: |
-          cd "$SRCROOT/.."
-          ./gradlew :shared:syncComposeResourcesForIos --no-configuration-cache --stacktrace
         basedOnDependencyAnalysis: false
     info:
       path: Generated/Info.plist

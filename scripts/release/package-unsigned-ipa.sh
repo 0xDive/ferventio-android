@@ -19,7 +19,7 @@ if codesign -d "$app" 2>/dev/null; then
     echo "Expected unsigned iOS binary" >&2
     exit 1
 fi
-xcrun lipo -verify_arch arm64 "$app/Ferventio"
+xcrun lipo "$app/Ferventio" -verify_arch arm64
 test -s "$app/Assets.car"
 test -s "$app/PrivacyInfo.xcprivacy"
 for locale in values values-ru; do

@@ -2,30 +2,39 @@ name: Mobile preview
 
 on:
   push:
-    branches: [main]
-    paths: [.github/mobile-preview]
-  workflow_dispatch:
+    tags: ['mobile-v*']
 
 permissions:
   contents: read
+  actions: read
 
-concurrency: mobile-preview
+concurrency: mobile-preview-${{ github.ref }}
 
 jobs:
   version:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
+      ios_run: ${{ steps.check.outputs.ios_run }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - id: check
+        name: Require CI for this exact main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           version=$(cat VERSION)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$version" = "$(cat .github/mobile-preview)"
+          test "$GITHUB_REF_NAME" = "mobile-v$version"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          for file in ci.yml ios-kmp.yml; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file/runs?branch=main&event=push&head_sha=$GITHUB_SHA&status=success" --jq '.workflow_runs[0].id // empty')
+            test -n "$run" || { echo "Missing successful $file run on $GITHUB_SHA"; exit 1; }
+            if [[ "$file" == ios-kmp.yml ]]; then echo "ios_run=$run" >> "$GITHUB_OUTPUT"; fi
+          done
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   android:
@@ -90,6 +99,7 @@ jobs:
         with:
           name: preview-android
           path: dist/*.apk
+          compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -97,47 +107,22 @@ jobs:
           path: app/build/outputs/mapping/*Release/mapping.txt
           if-no-files-found: error
 
-  ios:
-    needs: version
-    runs-on: macos-26
-    timeout-minutes: 80
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@v6.4.1
-        with:
-          cache-read-only: true
-      - name: Build unsigned iPhone Release
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.4.1.app/Contents/Developer
-          brew install xcodegen
-          (cd iosApp && xcodegen generate)
-          xcodebuild -project iosApp/Ferventio.xcodeproj -scheme Ferventio \
-            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build/ios-preview ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-          scripts/release/package-unsigned-ipa.sh build/ios-preview/Build/Products/Release-iphoneos/Ferventio.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: preview-ios
-          path: build/mobile-preview/*.ipa
-          if-no-files-found: error
-
   publish:
-    needs: [version, android, ios]
+    needs: [version, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: 'preview-*'
-          merge-multiple: true
+          name: preview-android
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: preview-ios
+          run-id: ${{ needs.version.outputs.ios_run }}
+          github-token: ${{ github.token }}
           path: dist
       - name: Publish preview packages
         working-directory: dist
@@ -158,9 +143,9 @@ jobs:
 
           Выберите один APK. Обе версии Android имеют общий идентификатор приложения и сертификат подписи.
 
-          В этой версии обновлены чат и настройки, добавлено отображение GIF Twitch и уточнены правила уведомлений модерации.
+          В Android исправлен вход после изменения ключа установки. Обновлены чат и настройки, добавлено отображение GIF Twitch и уточнены правила уведомлений модерации.
           [Политика конфиденциальности](https://ferventio.godive.dev/privacy)
           NOTES
           gh release create "mobile-v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --title "Ferventio $VERSION · Android и iPhone" \
+            --verify-tag --prerelease --title "Ferventio $VERSION · Android и iPhone" \
             --notes-file notes.md "${packages[@]}" SHA256SUMS
