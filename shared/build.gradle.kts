@@ -11,7 +11,7 @@ plugins {
 kotlin {
     android {
         namespace = "io.ferventio.shared"
-        compileSdk = 36
+        compileSdk = 37
         minSdk = 26
         androidResources.enable = true
         compilerOptions {

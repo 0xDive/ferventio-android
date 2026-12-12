@@ -67,7 +67,7 @@ val releaseSigningConfigured = listOf(
 
 android {
     namespace = "io.ferventio.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.ferventio.app"

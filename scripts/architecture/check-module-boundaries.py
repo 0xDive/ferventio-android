@@ -144,14 +144,14 @@ def main() -> int:
 
     expected_distribution_url = (
         "distributionUrl=https\\://services.gradle.org/distributions/"
-        "gradle-9.7.0-bin.zip"
+        "gradle-9.9.0-bin.zip"
     )
     expected_distribution_sha256 = (
         "distributionSha256Sum="
-        "84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae"
+        "0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a"
     )
     expected_wrapper_sha256 = (
-        "7a9ce74cff467ca1bf60a4fcd9f05185acceda4d0f382434d393e17864262c5d"
+        "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
     )
 
     if not wrapper_properties_path.is_file():
@@ -193,9 +193,9 @@ def main() -> int:
     baseline_version = str(versions.get("baselineprofile", ""))
     benchmark_version = str(versions.get("benchmark", ""))
     uiautomator_version = str(versions.get("uiautomator", ""))
-    if agp_version.startswith("9.") and not baseline_version.startswith("1.5."):
+    if agp_version.startswith("9.") and not baseline_version.startswith("1.6."):
         errors.append(
-            "AGP 9 requires the Baseline Profile 1.5 plugin line; "
+            "This AGP 9 build targets the Baseline Profile 1.6 plugin line; "
             f"found AGP {agp_version} with Baseline Profile {baseline_version}"
         )
     if benchmark_version != baseline_version:
@@ -203,9 +203,9 @@ def main() -> int:
             "Baseline Profile plugin and Macrobenchmark versions must be aligned; "
             f"found {baseline_version} and {benchmark_version}"
         )
-    if baseline_version.startswith("1.5.") and uiautomator_version != "2.4.0":
+    if baseline_version.startswith("1.6.") and uiautomator_version != "2.4.1":
         errors.append(
-            "Benchmark 1.5 must use the UiAutomator 2.4 toolchain; "
+            "Benchmark 1.6 must use the pinned UiAutomator 2.4.1 toolchain; "
             f"found {uiautomator_version}"
         )
 
@@ -228,7 +228,7 @@ def main() -> int:
         )
 
     # The warning controls are registered as a nested Gradle extension at runtime,
-    # but Baseline Profile 1.5 does not expose a Kotlin DSL type-safe accessor for
+    # but Baseline Profile does not expose a Kotlin DSL type-safe accessor for
     # this project combination. Keeping `warnings {}` in either module makes script
     # compilation fail before Android configuration starts.
     for build_script in (root / "app/build.gradle.kts", root / "benchmark/build.gradle.kts"):
