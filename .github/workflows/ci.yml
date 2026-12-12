@@ -98,7 +98,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          # Play includes the shared Android dependencies. Do not upload
+          # a second snapshot of them per build type from the FOSS runner.
+          cache-read-only: ${{ github.event_name != 'push' || matrix.flavor == 'Foss' }}
 
       - name: Verify Gradle Wrapper
         run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict

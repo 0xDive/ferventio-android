@@ -24,9 +24,9 @@ jobs:
       max-parallel: 3
       matrix:
         include:
+          - { sdk: iphoneos, destination: iOS, target: iosArm64, config: Release }
           - { sdk: iphonesimulator, destination: iOS Simulator, target: iosSimulatorArm64, config: Debug }
           - { sdk: iphoneos, destination: iOS, target: iosArm64, config: Debug }
-          - { sdk: iphoneos, destination: iOS, target: iosArm64, config: Release }
     env:
       SDK: ${{ matrix.sdk }}
       DESTINATION: ${{ matrix.destination }}
@@ -42,7 +42,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6.4.1
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          # The three native targets use the same Gradle distribution and plugins.
+          cache-read-only: ${{ github.event_name != 'push' || matrix.config != 'Release' }}
 
       - name: Select supported Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.4.1.app/Contents/Developer
