@@ -137,17 +137,26 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     ) async -> UNNotificationPresentationOptions {
         guard let payload = PushNotificationNavigationPayload(
             userInfo: notification.request.content.userInfo
-        ), let type = payload.type else {
+        ) else {
             return [.banner, .list, .sound]
         }
         let enabled = await MainActor.run { [self] in
-            PushNotificationPolicy().isEnabled(
+            guard acceptsPush(payload) else { return false }
+            guard let type = payload.type else { return true }
+            return PushNotificationPolicy().isEnabled(
                 preferences: runtimeState.settings.preferences,
                 ruleId: type,
-                channelId: payload.channelID
+                channelId: payload.channelID,
+                nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1_000)
             )
         }
         return enabled ? [.banner, .list, .sound] : []
+    }
+
+    private func acceptsPush(_ payload: PushNotificationNavigationPayload) -> Bool {
+        runtimeState.acceptsPush(
+            type: payload.type, destination: payload.destination, channelId: payload.channelID
+        )
     }
 
     nonisolated func userNotificationCenter(
@@ -160,6 +169,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             return
         }
         await MainActor.run {
+            // A cold launch resolves navigation once the workspace has loaded.
+            if runtimeState.workspace.isReadyForPushRegistration && !acceptsPush(payload) { return }
             pushNavigationBridge.handle(payload)
         }
     }

@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -137,7 +138,9 @@ class AppContainer(context: Context) {
                     .distinct(),
             )
         }
-        pushCoordinator.setRegistrationContextProvider(registrationContext)
+        pushCoordinator.setRegistrationContextProvider(registrationContext) {
+            controller.state.first { !it.isBootstrapping && !it.isChannelsLoading }
+        }
         pushCoordinator.setPayloadHandler(controller::ingestPushNotification)
         applicationScope.launch {
             controller.state

@@ -1,6 +1,7 @@
 package io.ferventio.shared.ui.chat
 
 import io.ferventio.app.domain.ChatMessage
+import io.ferventio.app.domain.ChatMessageType
 import io.ferventio.app.domain.CompiledMessageFilter
 import io.ferventio.app.domain.HIGHLIGHTS_FILTER_QUERY
 import io.ferventio.app.domain.IgnoreDisplayMode
@@ -44,11 +45,13 @@ internal fun filterWorkspaceSplitMessages(
     savedFilters: List<SavedMessageFilter>,
     decorations: Map<String, MessageDecoration>,
     showSystemMessages: Boolean,
+    canModerate: Boolean = false,
 ): List<ChatMessage> = filterWorkspaceSplitMessages(
     messages = messages,
     filter = compileWorkspaceSplitMessageFilter(filterQuery, savedFilters),
     decorations = decorations,
     showSystemMessages = showSystemMessages,
+    canModerate = canModerate,
 )
 
 internal fun filterWorkspaceSplitMessages(
@@ -56,12 +59,14 @@ internal fun filterWorkspaceSplitMessages(
     filter: WorkspaceSplitMessageFilter,
     decorations: Map<String, MessageDecoration>,
     showSystemMessages: Boolean,
+    canModerate: Boolean = false,
 ): List<ChatMessage> {
     var filtered: MutableList<ChatMessage>? = null
     for (index in messages.indices) {
         val message = messages[index]
         val decoration = decorations[message.id]
         val keep = (showSystemMessages || !message.isSystem) &&
+            (canModerate || message.type != ChatMessageType.MODERATION) &&
             filter.matches(message, decoration) &&
             decoration?.ignoreDisplayMode != IgnoreDisplayMode.HIDE
         if (keep) {

@@ -1,5 +1,6 @@
 package io.ferventio.app.domain.twitch
 
+import io.ferventio.app.domain.ChatAssetResolver
 import io.ferventio.app.domain.ChatAuthor
 import io.ferventio.app.domain.ChatBadge
 import io.ferventio.app.domain.ChatEvent
@@ -106,6 +107,7 @@ object TwitchIrcParser {
                         text = text,
                         emoteTag = line.tags["emotes"],
                         codePointOffset = actionCodePointOffset,
+                        gifTag = line.tags["gifs"],
                     ),
                     timestamp = Instant.fromEpochMilliseconds(sentAtMillis).toString(),
                     timestampMillis = sentAtMillis,
@@ -347,9 +349,10 @@ object TwitchIrcParser {
         text: String,
         emoteTag: String?,
         codePointOffset: Int,
+        gifTag: String? = null,
     ): List<ChatFragment> {
         if (text.isEmpty()) return listOf(ChatFragment.Text(""))
-        val ranges = emoteTag
+        val emotes = emoteTag
             ?.split('/')
             ?.flatMap { group ->
                 val separator = group.indexOf(':')
@@ -363,11 +366,25 @@ object TwitchIrcParser {
                     val start = rawStart - codePointOffset
                     val endInclusive = rawEnd - codePointOffset
                     if (start < 0 || endInclusive < start) return@mapNotNull null
-                    EmoteRange(emoteId, start, endInclusive)
+                    MediaRange(emoteId, start, endInclusive)
                 }
             }
-            ?.sortedWith(compareBy<EmoteRange> { it.startCodePoint }.thenBy { it.endCodePointInclusive })
             .orEmpty()
+        val gifs = gifTag.orEmpty().splitToSequence(',').mapNotNull { entry ->
+            val parts = entry.split('|', limit = 3)
+            if (parts.size != 3 || parts[1].isBlank()) return@mapNotNull null
+            val url = ChatAssetResolver.twitchGifUrl(parts[2]) ?: return@mapNotNull null
+            val start = parts[0].substringBefore('-').toIntOrNull() ?: return@mapNotNull null
+            val end = parts[0].substringAfter('-', "").toIntOrNull() ?: return@mapNotNull null
+            if (start < codePointOffset || end < start) return@mapNotNull null
+            val first = start - codePointOffset
+            val last = end - codePointOffset
+            // Some IRC relays count UTF-8 bytes. Prefer an intact bracketed label
+            // when byte and Unicode positions differ (e.g. emoji before the GIF).
+            val span = text.gifSpan(first, last) ?: return@mapNotNull null
+            MediaRange(parts[1], span.first, span.last, url)
+        }.toList()
+        val ranges = (gifs + emotes).sortedBy { it.startCodePoint }
 
         if (ranges.isEmpty()) return listOf(ChatFragment.Text(text))
 
@@ -384,10 +401,12 @@ object TwitchIrcParser {
                 )
             }
             val endExclusive = range.endCodePointInclusive + 1
-            fragments += ChatFragment.TwitchEmote(
-                text = text.substringByCodePointsCompat(range.startCodePoint, endExclusive),
-                emoteId = range.emoteId,
-            )
+            val label = text.substringByCodePointsCompat(range.startCodePoint, endExclusive)
+            fragments += if (range.gifUrl != null) {
+                ChatFragment.Gif(label, range.id, range.gifUrl)
+            } else {
+                ChatFragment.TwitchEmote(label, range.id)
+            }
             cursorCodePoint = endExclusive
         }
         if (cursorCodePoint < codePointCount) {
@@ -396,6 +415,21 @@ object TwitchIrcParser {
             )
         }
         return fragments.ifEmpty { listOf(ChatFragment.Text(text)) }
+    }
+
+    private fun String.gifSpan(start: Int, end: Int): IntRange? {
+        val direct = (start..end).takeIf { end < codePointCountCompat() }
+        if (direct != null && substringByCodePointsCompat(start, end + 1).let {
+                it.startsWith('[') && it.endsWith(']')
+            }
+        ) return direct
+        val bytes = encodeToByteArray()
+        if (end < bytes.size && bytes[start] == '['.code.toByte() && bytes[end] == ']'.code.toByte()) {
+            val first = bytes.decodeToString(0, start).codePointCountCompat()
+            val length = bytes.decodeToString(start, end + 1).codePointCountCompat()
+            return first until first + length
+        }
+        return direct
     }
 
     private fun String.codePointCountCompat(): Int {
@@ -522,10 +556,11 @@ object TwitchIrcParser {
         val trailing: String?,
     )
 
-    private data class EmoteRange(
-        val emoteId: String,
+    private data class MediaRange(
+        val id: String,
         val startCodePoint: Int,
         val endCodePointInclusive: Int,
+        val gifUrl: String? = null,
     )
 
     const val MAX_IRC_LINE_CHARS = 16 * 1024

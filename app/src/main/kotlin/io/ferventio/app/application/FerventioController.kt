@@ -6304,6 +6304,7 @@ class FerventioController(
             is ChatEvent.Message -> appendMessage(event.message)
             is ChatEvent.AutoModHeld -> {
                 val message = event.message
+                if (message.channelId !in mutableState.value.moderatedChannelIds) return
                 mutableState.update { state ->
                     val updated = (listOf(message) + state.moderation.autoModQueue
                         .filterNot { it.messageId == message.messageId })
@@ -6316,6 +6317,7 @@ class FerventioController(
             }
             is ChatEvent.AutoModUpdated -> {
                 val message = event.message
+                if (message.channelId !in mutableState.value.moderatedChannelIds) return
                 mutableState.update { state ->
                     val existing = state.moderation.autoModQueue
                     val updated = if (existing.any { it.messageId == message.messageId }) {
@@ -6342,6 +6344,7 @@ class FerventioController(
             }
             is ChatEvent.ModerationPerformed -> {
                 val action = event.action
+                if (action.channelId !in mutableState.value.moderatedChannelIds) return
                 mutableState.update { state ->
                     val remote = (listOf(action) + state.moderation.remoteHistory
                         .filterNot { it.id == action.id })
@@ -6356,21 +6359,10 @@ class FerventioController(
                     else state.copy(moderation = state.moderation.copy(chatSettings = event.settings))
                 }
             }
+            // Public mutations update content for everyone. Only channel.moderate
+            // produces a notice, once, for the moderator or broadcaster.
             is ChatEvent.MessageDeleted -> {
                 markMessageDeleted(event.channelId, event.messageId)
-                if (event.channelId !in mutableState.value.moderatedChannelIds) {
-                    val channelLogin = mutableState.value.channels
-                        .firstOrNull { it.id == event.channelId }?.login.orEmpty()
-                    appendMessage(
-                        SystemChatMessages.messageDeleted(
-                            channelId = event.channelId,
-                            channelLogin = channelLogin,
-                            messageId = event.messageId,
-                            eventId = event.eventId,
-                            createdAt = event.createdAt,
-                        ),
-                    )
-                }
             }
             is ChatEvent.UserMessagesCleared -> {
                 val atMillis = System.currentTimeMillis()
@@ -6385,24 +6377,6 @@ class FerventioController(
                 scope.launch {
                     runCatching { historyRepository.markUserMessagesDeleted(event.channelId, event.userId) }
                 }
-                // Moderated channels also receive channel.moderate with richer actor/reason data.
-                // Avoid showing two notices for the same timeout/ban there.
-                if (event.channelId !in mutableState.value.moderatedChannelIds) {
-                    val channelLogin = mutableState.value.channels
-                        .firstOrNull { it.id == event.channelId }?.login.orEmpty()
-                    appendMessage(
-                        SystemChatMessages.userMessagesCleared(
-                            channelId = event.channelId,
-                            channelLogin = channelLogin,
-                            userId = event.userId,
-                            userLogin = event.userLogin,
-                            durationSeconds = event.durationSeconds,
-                            isPermanent = event.isPermanent,
-                            eventId = event.eventId,
-                            createdAt = event.createdAt,
-                        ),
-                    )
-                }
             }
 
             is ChatEvent.ChatCleared -> {
@@ -6410,18 +6384,6 @@ class FerventioController(
                     state.copy(messagesByChannel = state.messagesByChannel + (event.channelId to emptyList()))
                 }
                 scope.launch { runCatching { historyRepository.clearChannel(event.channelId) } }
-                if (event.channelId !in mutableState.value.moderatedChannelIds) {
-                    val channelLogin = mutableState.value.channels
-                        .firstOrNull { it.id == event.channelId }?.login.orEmpty()
-                    appendMessage(
-                        SystemChatMessages.chatCleared(
-                            channelId = event.channelId,
-                            channelLogin = channelLogin,
-                            eventId = event.eventId,
-                            createdAt = event.createdAt,
-                        ),
-                    )
-                }
             }
         }
     }

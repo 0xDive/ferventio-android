@@ -106,7 +106,7 @@ class TwitchChatSessionRuntimeTest {
     fun acceptedAutoModHoldEmitsOnePlatformAlert() {
         val state = ChatRuntimeStateHolder()
         val alerts = mutableListOf<AutoModHeldMessage>()
-        val runtime = runtime(state, onAutoModHeld = alerts::add)
+        val runtime = runtime(state, moderated = setOf("channel-1"), onAutoModHeld = alerts::add)
         val hold = TwitchEventSubProtocolParser.parse(
             """
             {
@@ -130,6 +130,12 @@ class TwitchChatSessionRuntimeTest {
             """.trimIndent(),
         )
 
+        val viewer = ChatRuntimeStateHolder()
+        val otherChannelMod = runtime(viewer, moderated = setOf("channel-2"), onAutoModHeld = alerts::add)
+        assertTrue(otherChannelMod.onEnvelope(hold))
+        assertTrue(viewer.autoModQueue.isEmpty())
+        assertTrue(alerts.isEmpty())
+
         assertTrue(runtime.onEnvelope(hold))
         assertEquals(listOf("automod-alert"), alerts.map(AutoModHeldMessage::messageId))
     }
@@ -138,7 +144,7 @@ class TwitchChatSessionRuntimeTest {
     fun terminalAutoModUpdatePreventsDelayedHoldFromResurrectingCard() {
         val state = ChatRuntimeStateHolder()
         val alerts = mutableListOf<AutoModHeldMessage>()
-        val runtime = runtime(state, onAutoModHeld = alerts::add)
+        val runtime = runtime(state, moderated = setOf("channel-1"), onAutoModHeld = alerts::add)
         val update = TwitchEventSubProtocolParser.parse(
             """
             {
@@ -242,10 +248,11 @@ class TwitchChatSessionRuntimeTest {
 
     private fun runtime(
         state: ChatRuntimeStateHolder,
+        moderated: Set<String> = emptySet(),
         onAutoModHeld: (AutoModHeldMessage) -> Unit = {},
     ) = TwitchChatSessionRuntime(
         authentication = authentication(),
-        workspace = WorkspaceRuntimeSnapshot(channels = listOf(channel())),
+        workspace = WorkspaceRuntimeSnapshot(channels = listOf(channel()), moderatorChannelIds = moderated),
         state = state,
         bootstrapCoordinator = TwitchEventSubBootstrapCoordinator { _, _, _ -> Unit },
         onAutoModHeld = onAutoModHeld,

@@ -5,7 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 
-internal const val FERVENTIO_PRIVACY_POLICY_EFFECTIVE_DATE = "2026-08-01"
+internal const val FERVENTIO_PRIVACY_POLICY_EFFECTIVE_DATE = "2026-12-12"
 
 internal enum class FerventioPrivacyPlatform {
     ANDROID,

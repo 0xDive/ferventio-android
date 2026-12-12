@@ -142,6 +142,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -188,6 +189,11 @@ import io.ferventio.app.domain.ComposerAutocomplete
 import io.ferventio.app.domain.ComposerEmoteVisuals
 import io.ferventio.app.domain.ComposerSuggestion
 import io.ferventio.app.domain.ChatFragment
+import io.ferventio.shared.ui.chat.ChatReplyPreview
+import io.ferventio.shared.ui.chat.ChatGif
+import io.ferventio.shared.ui.chat.QuickModerationButtons
+import io.ferventio.shared.ui.chat.chatMentionColor
+import io.ferventio.shared.ui.chat.chatRowPadding
 import io.ferventio.app.domain.ChatMessage
 import io.ferventio.app.domain.ChatMessageTextPreparation
 import io.ferventio.app.domain.ChatLinkParser
@@ -397,7 +403,7 @@ internal fun MessageRow(
         !message.isDeleted &&
         !message.isSystem &&
         message.id.isNotBlank()
-    val showQuickActionStrip = showTimestamp && quickModerationStrings != null && (canQuickBan || canQuickDelete)
+    val showQuickActionStrip = quickModerationStrings != null && (canQuickBan || canQuickDelete)
     var pendingQuickAction by remember(message.id) { mutableStateOf<String?>(null) }
 
     var revealIgnored by remember(message.id, decoration.ignoreDisplayMode) { mutableStateOf(false) }
@@ -483,12 +489,8 @@ internal fun MessageRow(
             .measureMessageRender(message.id)
             .alpha(rowAlpha)
             .padding(
-                horizontal = 4.dp,
-                vertical = when (messageDensity) {
-                    MessageDensity.COMPACT -> 0.dp
-                    MessageDensity.NORMAL -> 1.dp
-                    MessageDensity.RELAXED -> 3.dp
-                },
+                horizontal = 8.dp,
+                vertical = chatRowPadding(messageDensity),
             )
             .background(
                 color = when {
@@ -503,46 +505,15 @@ internal fun MessageRow(
             .padding(horizontal = 4.dp, vertical = if (isAnnouncement) 4.dp else 0.dp),
     ) {
         message.reply?.let { reply ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Reply,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = if (isReplyToOwn) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                    },
-                )
-                Spacer(Modifier.width(5.dp))
-                VerbatimText(
-                    text = preparedText.replyPreview.orEmpty(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onNavigateToMessage(reply.parentMessageId) },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isReplyToOwn) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-                    },
-                )
-                Icon(
-                    imageVector = Icons.Default.Forum,
-                    contentDescription = localizedString("Открыть ветку ответов"),
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { onOpenReplyThread(message) },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            val author = reply.parentUserName ?: reply.parentUserLogin.orEmpty()
+            ChatReplyPreview(
+                author = localizedString("Ответ для @${author.removePrefix("@")}"),
+                body = reply.parentMessageBody,
+                threadLabel = localizedString("Открыть ветку ответов"),
+                onParent = { onNavigateToMessage(reply.parentMessageId) },
+                onThread = { onOpenReplyThread(message) },
+                highlighted = isReplyToOwn,
+            )
         }
 
         val colorScheme = MaterialTheme.colorScheme
@@ -574,11 +545,12 @@ internal fun MessageRow(
             lineAccentColor,
             chatNameStyle,
             mentionColorArgb,
+            colorScheme.background,
         ) {
             buildChatLine(
                 message = message,
                 shownText = shownText,
-                showTimestamp = showTimestamp && !showQuickActionStrip,
+                showTimestamp = showTimestamp,
                 showAvatar = showAvatar,
                 showBadges = showBadges,
                 frankerFaceZBadgeCount = if (showBadges) frankerFaceZBadgeItems.size else 0,
@@ -590,7 +562,7 @@ internal fun MessageRow(
                 textColor = lineTextColor,
                 accentColor = lineAccentColor,
                 nameStyle = chatNameStyle,
-                mentionColor = colorFromArgb(mentionColorArgb),
+                mentionColor = chatMentionColor(mentionColorArgb, colorScheme.background),
             )
         }
         val textLayoutResult = remember(
@@ -602,6 +574,7 @@ internal fun MessageRow(
             renderedGroups,
         ) { TextLayoutResultHolder() }
         val emoteScale = emoteScalePercent.coerceIn(75, 200) / 100f
+        val density = LocalDensity.current
         val inlineContent = remember(
             showAvatar,
             profile?.profileImageUrl,
@@ -614,6 +587,8 @@ internal fun MessageRow(
             frankerFaceZBadges,
             renderedGroups,
             emoteScale,
+            animateEmotes,
+            density,
         ) {
             buildMap<String, InlineTextContent> {
             if (showAvatar) {
@@ -670,23 +645,33 @@ internal fun MessageRow(
                 }
             }
             renderedGroups.forEach { group ->
+                val isGif = group.info.provider == "gif"
                 val transform = BttvEmoteRenderTransformResolver.resolve(group.effects)
                 put(
                     inlineFragmentId(group.baseIndex),
                     InlineTextContent(
                         placeholder = Placeholder(
-                            width = (1.32f * emoteScale * transform.widthMultiplier).em,
-                            height = (1.32f * emoteScale).em,
+                            width = if (isGif) with(density) { 144.dp.toSp() } else (1.32f * emoteScale * transform.widthMultiplier).em,
+                            height = if (isGif) with(density) { 100.dp.toSp() } else (1.32f * emoteScale).em,
                             placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
                         ),
                     ) {
-                        LayeredEmoteImage(
-                            urls = group.urls,
-                            contentDescription = group.info.code,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .bttvEmoteTransform(transform, animateDynamicEffects = animateEmotes),
-                        )
+                        if (isGif) {
+                            ChatGif(
+                                url = group.urls.first(),
+                                description = group.info.code,
+                                animate = animateEmotes,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            LayeredEmoteImage(
+                                urls = group.urls,
+                                contentDescription = group.info.code,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .bttvEmoteTransform(transform, animateDynamicEffects = animateEmotes),
+                            )
+                        }
                     },
                 )
             }
@@ -698,47 +683,16 @@ internal fun MessageRow(
             verticalAlignment = Alignment.Top,
         ) {
             if (showQuickActionStrip) {
-                VerbatimText(
-                    formatChatTimestamp(message.timestampMillis),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = lineTimestampColor,
-                    modifier = Modifier.padding(top = 2.dp),
+                QuickModerationButtons(
+                    banLabel = quickModerationStrings.banButton,
+                    deleteLabel = quickModerationStrings.deleteButton,
+                    onBan = if (canQuickBan) {
+                        { if (moderationPreferences.confirmActions) pendingQuickAction = "ban" else onQuickBan(message) }
+                    } else null,
+                    onDelete = if (canQuickDelete) {
+                        { if (moderationPreferences.confirmActions) pendingQuickAction = "delete" else onQuickDelete(message) }
+                    } else null,
                 )
-                Spacer(Modifier.width(4.dp))
-                if (canQuickBan) {
-                    Icon(
-                        Icons.Default.Block,
-                        contentDescription = quickModerationStrings.banButton,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .size(17.dp)
-                            .clickable {
-                                if (moderationPreferences.confirmActions) {
-                                    pendingQuickAction = "ban"
-                                } else {
-                                    onQuickBan(message)
-                                }
-                            },
-                    )
-                    Spacer(Modifier.width(3.dp))
-                }
-                if (canQuickDelete) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = quickModerationStrings.deleteButton,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier
-                            .size(17.dp)
-                            .clickable {
-                                if (moderationPreferences.confirmActions) {
-                                    pendingQuickAction = "delete"
-                                } else {
-                                    onQuickDelete(message)
-                                }
-                            },
-                    )
-                    Spacer(Modifier.width(5.dp))
-                }
             }
             VerbatimText(
                 text = line.text,
@@ -775,12 +729,8 @@ internal fun MessageRow(
                 onTextLayout = { textLayoutResult.value = it },
                 maxLines = if (wrapMessageLines) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    lineHeight = when (messageDensity) {
-                        MessageDensity.COMPACT -> 1.15.em
-                        MessageDensity.NORMAL -> 1.35.em
-                        MessageDensity.RELAXED -> 1.55.em
-                    },
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    lineHeight = 1.35.em,
                 ),
             )
         }
@@ -966,13 +916,13 @@ internal fun resolveFragmentEmote(
         }
     }
 
-    is ChatFragment.Gif -> fragment.url.takeIf { animateEmotes && it.isNotBlank() }?.let {
+    is ChatFragment.Gif -> ChatAssetResolver.twitchGifUrl(fragment.url)?.let {
         EmoteDisplayInfo(
             code = fragment.text,
             provider = "gif",
             id = fragment.gifId,
             urls = listOf(it),
-            animated = true,
+            animated = animateEmotes,
             zeroWidth = false,
         )
     }

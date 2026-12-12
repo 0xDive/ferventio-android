@@ -7,7 +7,7 @@
     <string name="workspace_loading">Loading channels…</string>
     <string name="workspace_load_failed">Couldn’t restore channels</string>
     <string name="workspace_no_channels">No channels yet</string>
-    <string name="workspace_no_channels_summary">Your synced channels will appear here.</string>
+    <string name="workspace_no_channels_summary">Add your first channel, then swipe between chats.</string>
     <string name="workspace_menu">Open channels</string>
     <string name="workspace_more">More actions</string>
     <string name="workspace_signed_in_as">Signed in as @%1$s</string>
@@ -28,14 +28,14 @@
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_font_size">Font size</string>
     <string name="settings_chat">Chat</string>
-    <string name="settings_density">Message density</string>
+    <string name="settings_density">Message spacing</string>
     <string name="settings_density_compact">Compact</string>
     <string name="settings_density_normal">Normal</string>
     <string name="settings_density_relaxed">Relaxed</string>
-    <string name="settings_name_style">Name style</string>
+    <string name="settings_name_style">Author name</string>
     <string name="settings_name_display">Name</string>
     <string name="settings_name_login">Login</string>
-    <string name="settings_name_both">Both</string>
+    <string name="settings_name_both">Name + login</string>
     <string name="settings_show_avatars">Show avatars</string>
     <string name="settings_show_badges">Show badges</string>
     <string name="settings_show_timestamps">Show timestamps</string>
@@ -45,14 +45,14 @@
     <string name="settings_auto_scroll">Auto-scroll new messages</string>
     <string name="settings_repeat_collapse">Collapse repeated messages</string>
     <string name="settings_media">Emotes and media</string>
-    <string name="settings_animate_emotes">Animate emotes</string>
+    <string name="settings_animate_emotes">Animate emotes and GIFs</string>
     <string name="settings_emote_size">Emote size</string>
     <string name="settings_bttv">BetterTTV emotes</string>
     <string name="settings_ffz">FrankerFaceZ emotes</string>
     <string name="settings_7tv">7TV emotes</string>
     <string name="settings_composer">Message composer</string>
     <string name="settings_send_on_enter">Send on Enter</string>
-    <string name="settings_composer_emote_images">Show emote images in composer suggestions</string>
+    <string name="settings_composer_emote_images">Show emotes in the message field</string>
     <string name="settings_reply_notifications">Reply notifications</string>
     <string name="settings_automod_notifications">AutoMod notifications</string>
     <string name="settings_history">History</string>
@@ -202,4 +202,15 @@
     <string name="user_card_deleted_message">[message deleted]</string>
     <string name="user_card_open_twitch">Open Twitch</string>
     <string name="user_card_close">Close</string>
+    <string name="chat_preview_title">Chat preview</string>
+    <string name="chat_preview_hello">Hi everyone!</string>
+    <string name="chat_preview_reply">hello!</string>
+    <string-array name="mention_color_names">
+        <item>Gold</item>
+        <item>Purple</item>
+        <item>Blue</item>
+        <item>Green</item>
+        <item>Orange</item>
+        <item>Red</item>
+    </string-array>
 </resources>

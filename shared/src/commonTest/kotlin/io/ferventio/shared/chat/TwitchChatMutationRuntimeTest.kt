@@ -94,6 +94,31 @@ class TwitchChatMutationRuntimeTest {
         assertEquals(listOf("message-1"), state.messages("channel-1").map(ChatMessage::id))
     }
 
+    @Test
+    fun onlyChannelModeratorsGetOneNoticeAlongsideThePublicDeletion() {
+        for (moderated in listOf(emptySet(), setOf("channel-2"), setOf("channel-1"))) {
+            val state = ChatRuntimeStateHolder()
+            state.append(message("m", "u"))
+            val runtime = runtime(state, moderated)
+            assertTrue(runtime.onEnvelope(envelope(
+                "channel.chat.message_delete",
+                """{"broadcaster_user_id":"channel-1","message_id":"m"}""",
+            )))
+            assertTrue(state.messages("channel-1").single().isDeleted)
+            assertTrue(runtime.onEnvelope(envelope(
+                "channel.moderate",
+                """{"broadcaster_user_id":"channel-1","action":"delete","moderator_user_name":"Sam",
+                    "delete":{"user_name":"Alex","message_id":"m"}}""",
+            )))
+            val notices = state.messages("channel-1").filter { it.isSystem }
+            if ("channel-1" in moderated) {
+                assertTrue(notices.single().text.contains("@Alex"))
+            } else {
+                assertTrue(notices.isEmpty())
+            }
+        }
+    }
+
     private fun envelope(
         subscriptionType: String,
         event: String,
@@ -126,9 +151,9 @@ class TwitchChatMutationRuntimeTest {
         timestamp = "2026-08-16T20:00:00Z",
     )
 
-    private fun runtime(state: ChatRuntimeStateHolder) = TwitchChatSessionRuntime(
+    private fun runtime(state: ChatRuntimeStateHolder, moderated: Set<String> = emptySet()) = TwitchChatSessionRuntime(
         authentication = authentication(),
-        workspace = WorkspaceRuntimeSnapshot(channels = listOf(channel())),
+        workspace = WorkspaceRuntimeSnapshot(channels = listOf(channel()), moderatorChannelIds = moderated),
         state = state,
         bootstrapCoordinator = TwitchEventSubBootstrapCoordinator { _, _, _ -> Unit },
     )

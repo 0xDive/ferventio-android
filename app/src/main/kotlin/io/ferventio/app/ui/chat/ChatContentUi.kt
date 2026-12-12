@@ -1,5 +1,6 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.chat.GuestChatButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -238,7 +239,6 @@ import io.ferventio.app.domain.ChatNameStyle
 import io.ferventio.app.domain.MessageDensity
 import io.ferventio.app.domain.MentionColors
 import io.ferventio.app.domain.SettingsSyncStatus
-import io.ferventio.app.domain.ConnectionStatus
 import io.ferventio.app.domain.OutgoingMessageState
 import io.ferventio.app.domain.ReplyThreadResolver
 import io.ferventio.app.application.FerventioController
@@ -300,10 +300,13 @@ internal fun filterLegacyChatMessages(
     showSystemMessages: Boolean,
     filterExpression: String,
     decorations: Map<String, MessageDecoration>,
+    canModerate: Boolean = false,
     matchesCompiled: (ChatMessage) -> Boolean,
 ): List<ChatMessage> {
     val needsSystemFiltering = !showSystemMessages
-    if (filterExpression.isEmpty() && decorations.isEmpty() && !needsSystemFiltering) {
+    if (filterExpression.isEmpty() && decorations.isEmpty() && !needsSystemFiltering &&
+        (canModerate || messages.none { it.type == ChatMessageType.MODERATION })
+    ) {
         return messages
     }
     var filtered: MutableList<ChatMessage>? = null
@@ -317,6 +320,7 @@ internal fun filterLegacyChatMessages(
         }
         val keep =
             (!needsSystemFiltering || message.type !in SYSTEM_MESSAGE_TYPES) &&
+                (canModerate || message.type != ChatMessageType.MODERATION) &&
                 matchesFilter &&
                 decoration?.ignoreDisplayMode != IgnoreDisplayMode.HIDE
         if (keep) {
@@ -334,6 +338,7 @@ internal fun filterLegacyChatMessages(
 
 @Composable
 internal fun ChannelChatContent(
+    onAuthenticate: () -> Unit,
     state: FerventioUiState,
     channelId: String,
     interactiveChatState: InteractiveChatOverlayState = InteractiveChatOverlayState(),
@@ -448,6 +453,7 @@ internal fun ChannelChatContent(
     val filteringDecorations = if (needsDecorationFiltering) messageDecorations else EMPTY_MESSAGE_DECORATIONS
     val messages = remember(
         rawMessages,
+        canModerateChannel,
         state.showSystemMessages,
         filterExpression,
         compiledSplitFilter,
@@ -459,6 +465,7 @@ internal fun ChannelChatContent(
             showSystemMessages = state.showSystemMessages,
             filterExpression = filterExpression,
             decorations = filteringDecorations,
+            canModerate = canModerateChannel,
             matchesCompiled = { message -> compiledSplitFilter?.matches(message) == true },
         )
     }
@@ -470,8 +477,9 @@ internal fun ChannelChatContent(
     }
     val visibleMessages = repeatPresentation.messages
     val latestAutoModQueue by rememberUpdatedState(state.moderation.autoModQueue)
-    val heldAutoModMessages by remember(channelId) {
+    val heldAutoModMessages by remember(channelId, canModerateChannel) {
         derivedStateOf(structuralEqualityPolicy()) {
+            if (!canModerateChannel) return@derivedStateOf emptyList()
             selectLegacyHeldAutoModMessages(
                 queue = latestAutoModQueue,
                 channelId = channelId,
@@ -1099,16 +1107,6 @@ internal fun ChannelChatContent(
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (state.connectionStatus in setOf(
-                ConnectionStatus.CONNECTING,
-                ConnectionStatus.WAITING_WELCOME,
-                ConnectionStatus.CREATING_SUBSCRIPTIONS,
-                ConnectionStatus.RECONNECTING,
-            )
-        ) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-
         InteractiveChatOverlayStack(
             poll = interactiveChatState.pollsByChannel[channelId],
             prediction = interactiveChatState.predictionsByChannel[channelId],
@@ -1268,6 +1266,14 @@ internal fun ChannelChatContent(
                 }
             }
 
+            if (!hasChatContent && filterQuery.isBlank() && !state.isHistoryLoading && historyPaging?.isLoading != true) {
+                VerbatimText(
+                    text = resourceStrings.string(R.string.chat_waiting_for_messages),
+                    modifier = Modifier.align(Alignment.Center),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (historyPaging?.isLoading == true) {
                 LinearProgressIndicator(
                     modifier = Modifier
@@ -1344,6 +1350,15 @@ internal fun ChannelChatContent(
             ChatRateLimitBanner(rateLimit)
         }
 
+        if (!canWrite) {
+            GuestChatButton(
+                label = localizedString("Войди через Twitch, чтобы писать"),
+                onAuthenticate = onAuthenticate,
+                enabled = !state.isAuthorizing,
+            )
+            return@Column
+        }
+
         InlineComposerAutocomplete(
             suggestions = suggestions,
             selectedIndex = autocompleteIndex,
@@ -1375,7 +1390,6 @@ internal fun ChannelChatContent(
                 ) {
                     BasicTextField(
                         value = input,
-                        enabled = canWrite,
                         onValueChange = { value ->
                             onDraftChange(value.take(500))
                             historyIndex = -1
@@ -1438,7 +1452,7 @@ internal fun ChannelChatContent(
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (input.isEmpty()) {
                                     LocalizedText(
-                                        if (canWrite) "Сообщение" else "Войди через Twitch, чтобы писать",
+                                        "Сообщение",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                     )
@@ -1464,7 +1478,6 @@ internal fun ChannelChatContent(
                             if (opening) hideKeyboard()
                             showEmotePicker = opening
                         },
-                        enabled = canWrite,
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
@@ -1478,7 +1491,7 @@ internal fun ChannelChatContent(
             Spacer(Modifier.width(6.dp))
             FilledIconButton(
                 onClick = submitMessage,
-                enabled = canWrite && input.isNotBlank(),
+                enabled = input.isNotBlank(),
                 modifier = Modifier.size(44.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,

@@ -4,12 +4,13 @@ import io.ferventio.app.security.SafeLog
 import android.os.SystemClock
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
-import io.ferventio.app.BuildConfig
 import io.ferventio.app.performance.PerformanceRuntimeState
 import java.util.ArrayDeque
 
 internal fun Modifier.measureMessageRender(messageId: String): Modifier {
-    if (!BuildConfig.DEBUG && !PerformanceRuntimeState.isEnabled) return this
+    // Per-row timing and log redaction are expensive on the UI thread, especially
+    // when a slow frame would otherwise trigger a warning for every visible row.
+    if (!PerformanceRuntimeState.isEnabled) return this
     return layout { measurable, constraints ->
         val started = SystemClock.elapsedRealtimeNanos()
         val placeable = measurable.measure(constraints)

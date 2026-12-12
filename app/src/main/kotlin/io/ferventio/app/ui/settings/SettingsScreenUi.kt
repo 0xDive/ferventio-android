@@ -1,5 +1,10 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.app.ChatStylePreview
+import io.ferventio.shared.ui.app.ChatColorPicker
+import io.ferventio.shared.ui.app.FerventioSettingsSection
+import io.ferventio.shared.ui.app.SettingsSwitchRow as AppearanceSwitch
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -450,6 +455,13 @@ internal fun SettingsScreen(
                         }
                     }
                 },
+                actions = {
+                    if (page == SettingsPage.ROOT) {
+                        IconButton(onClick = navigateBack) {
+                            Icon(Icons.Default.Close, contentDescription = localizedString("Закрыть"))
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
@@ -459,20 +471,11 @@ internal fun SettingsScreen(
         when (page) {
             SettingsPage.ROOT -> SettingsHomePage(
                 state = state,
-                pushState = pushState,
                 strings = strings,
                 modifier = Modifier.padding(padding),
                 onOpen = {
                     hideKeyboard()
                     page = it
-                },
-                onLogout = {
-                    if (state.isAuthenticated) {
-                        onBack()
-                        controller.logout()
-                    } else {
-                        page = SettingsPage.ACCOUNT
-                    }
                 },
             )
 
@@ -661,8 +664,8 @@ internal fun SettingsScreen(
 
                     SettingsPage.APPEARANCE -> {
                         item {
-                            SettingsSection("Тема и масштаб") {
-                                LocalizedText("Тема", fontWeight = FontWeight.SemiBold)
+                            FerventioSettingsSection(localizedString("Тема и масштаб")) {
+                                LocalizedText("Тема", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = AppThemeMode.entries,
                                     selected = state.themeMode,
@@ -675,25 +678,18 @@ internal fun SettingsScreen(
                                     },
                                     onSelect = controller::setThemeMode,
                                 )
-                                LocalizedText("Размер шрифта", fontWeight = FontWeight.SemiBold)
+                                LocalizedText("Размер шрифта", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
-                                    values = listOf(85, 100, 115, 130),
+                                    values = (listOf(85, 100, 115, 130) + state.fontScalePercent).distinct().sorted(),
                                     selected = state.fontScalePercent,
                                     label = { "$it%" },
                                     onSelect = controller::setFontScalePercent,
                                 )
-                                if (state.fontScalePercent !in listOf(85, 100, 115, 130)) {
-                                    LocalizedText(
-                                        "Текущий масштаб: ${state.fontScalePercent}%",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
                         item {
-                            SettingsSection("Сообщения") {
-                                LocalizedText("Плотность сообщений", fontWeight = FontWeight.SemiBold)
+                            FerventioSettingsSection(localizedString("Сообщения")) {
+                                LocalizedText("Плотность сообщений", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = MessageDensity.entries,
                                     selected = state.messageDensity,
@@ -706,7 +702,7 @@ internal fun SettingsScreen(
                                     },
                                     onSelect = controller::setMessageDensity,
                                 )
-                                LocalizedText("Стиль имени", fontWeight = FontWeight.SemiBold)
+                                LocalizedText("Стиль имени", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = ChatNameStyle.entries,
                                     selected = state.chatNameStyle,
@@ -719,102 +715,88 @@ internal fun SettingsScreen(
                                     },
                                     onSelect = controller::setChatNameStyle,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Переносить длинные сообщения",
-                                    description = "Если выключено, сообщение остаётся в одну строку и сокращается многоточием.",
+                                LocalizedText("Цвет упоминаний", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                ChatColorPicker(
+                                    selected = state.mentionColorArgb,
+                                    labels = resourceStrings.stringArray(R.array.mention_color_names),
+                                    onSelected = controller::setMentionColorArgb,
+                                )
+                                ChatStylePreview(
+                                    title = resourceStrings.string(R.string.chat_preview_title),
+                                    greeting = resourceStrings.string(R.string.chat_preview_hello),
+                                    response = resourceStrings.string(R.string.chat_preview_reply),
+                                    nameStyle = state.chatNameStyle,
+                                    density = state.messageDensity,
+                                    timestamps = state.showTimestamps,
+                                    mentionArgb = state.mentionColorArgb,
+                                )
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_wrap_messages),
                                     checked = state.wrapMessageLines,
                                     onCheckedChange = controller::setWrapMessageLines,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_auto_scroll_new_messages),
-                                    description = resourceStrings.string(R.string.ferventio_auto_scroll_new_messages_summary),
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_auto_scroll),
                                     checked = state.autoScrollEnabled,
                                     onCheckedChange = controller::setAutoScrollEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_repeat_collapse),
-                                    description = resourceStrings.string(R.string.ferventio_repeat_collapse_summary),
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_repeat_collapse),
                                     checked = repeatCollapsePreference.enabled,
                                     onCheckedChange = repeatCollapsePreference::setEnabled,
                                 )
-                                LocalizedText("Цвет упоминаний", fontWeight = FontWeight.SemiBold)
-                                MentionColorPicker(
-                                    selectedArgb = state.mentionColorArgb,
-                                    onSelect = controller::setMentionColorArgb,
-                                )
-                                SettingsSwitchRow(
-                                    title = "Аватары в чате",
-                                    description = "Маленький Twitch-аватар на одной линии с badges и ником.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_avatars),
                                     checked = state.showAvatars,
                                     onCheckedChange = controller::setShowAvatars,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Значки в чате и профиле",
-                                    description = "Показывать Twitch и FrankerFaceZ badges рядом с ником и в карточке пользователя.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_badges),
                                     checked = state.showBadges,
                                     onCheckedChange = controller::setShowBadges,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Время сообщений",
-                                    description = "Показывать локальное время отправки слева.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_timestamps),
                                     checked = state.showTimestamps,
                                     onCheckedChange = controller::setShowTimestamps,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_quick_ban_setting),
-                                    description = resourceStrings.string(R.string.ferventio_quick_ban_setting_summary),
-                                    checked = quickModerationPreference.showBan,
-                                    onCheckedChange = quickModerationPreference::setShowBan,
-                                )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_quick_delete_setting),
-                                    description = resourceStrings.string(R.string.ferventio_quick_delete_setting_summary),
-                                    checked = quickModerationPreference.showDelete,
-                                    onCheckedChange = quickModerationPreference::setShowDelete,
-                                )
-                                SettingsSwitchRow(
-                                    title = "Текст удалённых сообщений",
-                                    description = "Показывать исходный текст полупрозрачным вместо [сообщение удалено].",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_deleted_content),
                                     checked = state.showDeletedMessageContent,
                                     onCheckedChange = controller::setShowDeletedMessageContent,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Системные сообщения в чате",
-                                    description = "Серые строки о банах, таймаутах, удалении сообщений, очистке чата и действиях модераторов.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_system_messages),
                                     checked = state.showSystemMessages,
                                     onCheckedChange = controller::setShowSystemMessages,
                                 )
                             }
                         }
                         item {
-                            SettingsSection("Emotes") {
-                                SettingsSwitchRow(
-                                    title = "BetterTTV emotes",
-                                    description = "Загружать глобальные, канальные и shared BetterTTV emotes.",
+                            FerventioSettingsSection(resourceStrings.string(R.string.chat_emote_section)) {
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_bttv),
                                     checked = state.betterTtvEnabled,
                                     onCheckedChange = controller::setBetterTtvEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = "FrankerFaceZ emotes",
-                                    description = "Загружать глобальные и канальные FrankerFaceZ emotes.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_ffz),
                                     checked = state.frankerFaceZEnabled,
                                     onCheckedChange = controller::setFrankerFaceZEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = "7TV emotes",
-                                    description = "Загружать глобальный и канальный набор 7TV.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_7tv),
                                     checked = state.sevenTvEnabled,
                                     onCheckedChange = controller::setSevenTvEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Анимировать emotes",
-                                    description = "Показывать animated-версии Twitch, BetterTTV, FFZ и 7TV emotes.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_animate_emotes),
                                     checked = state.animateEmotes,
                                     onCheckedChange = controller::setAnimateEmotes,
                                 )
-                                LocalizedText("Размер emotes", fontWeight = FontWeight.SemiBold)
+                                LocalizedText("Размер emotes", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
-                                    values = listOf(90, 100, 125, 150),
+                                    values = (listOf(90, 100, 125, 150) + state.emoteScalePercent).distinct().sorted(),
                                     selected = state.emoteScalePercent,
                                     label = { "$it%" },
                                     onSelect = controller::setEmoteScalePercent,
@@ -845,6 +827,18 @@ internal fun SettingsScreen(
                                     },
                                     checked = state.showComposerEmoteImages,
                                     onCheckedChange = controller::setShowComposerEmoteImages,
+                                )
+                                SettingsSwitchRow(
+                                    title = resourceStrings.string(R.string.ferventio_quick_ban_setting),
+                                    description = resourceStrings.string(R.string.ferventio_quick_ban_setting_summary),
+                                    checked = quickModerationPreference.showBan,
+                                    onCheckedChange = quickModerationPreference::setShowBan,
+                                )
+                                SettingsSwitchRow(
+                                    title = resourceStrings.string(R.string.ferventio_quick_delete_setting),
+                                    description = resourceStrings.string(R.string.ferventio_quick_delete_setting_summary),
+                                    checked = quickModerationPreference.showDelete,
+                                    onCheckedChange = quickModerationPreference::setShowDelete,
                                 )
                                 LocalizedText(
                                     "Черновик и история отправленных сообщений сохраняются отдельно для каждого канала. На аппаратной клавиатуре ↑/↓ открывают историю, а Tab выбирает подсказку.",

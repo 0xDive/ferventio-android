@@ -23,6 +23,9 @@ Record the tested commit SHA, app version/build number, device model, OS version
 ## Live chat and workspace
 
 - Receive live chat messages on the selected channel; emotes, badges, links and replies render.
+- Open a channel using a pasted Twitch URL and switch between two channels using the channel drawer and a swipe. Check that the selected channel and unread badges follow both actions and there is no duplicate tab strip.
+- Compare appearance controls at 100% and 130% text size. Verify that every choice fits, the preview reflects name, density and mention color changes, and selections persist after reopening settings.
+- View a Twitch GIF in guest chat (IRC) and signed-in chat (EventSub). Check mixed Unicode text, emotes and GIFs, then reopen history. Verify that disabled animations and iOS Reduce Motion show a still frame and a deleted message hides its media by default.
 - Switch channels repeatedly while messages are active; no messages appear under the wrong channel.
 - Add a channel and remove another channel in quick succession; the final workspace and live subscriptions match the final channel set.
 - Exercise split/channel selection if the account has a multi-split layout; the selected channel and persisted layout remain consistent after relaunch.

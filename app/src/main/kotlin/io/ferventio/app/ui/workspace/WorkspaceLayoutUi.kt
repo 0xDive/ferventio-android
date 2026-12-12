@@ -3,7 +3,6 @@ package io.ferventio.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -98,7 +95,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.ferventio.app.domain.ChannelAttention
 import io.ferventio.app.domain.AttentionEntry
 import io.ferventio.app.domain.ChatChannel
 import io.ferventio.app.domain.ChatMessage
@@ -232,6 +228,7 @@ internal fun PhoneChannelPager(
             val channelAttention = state.channelAttention[channel.id]
             key(channel.id) {
                 ChannelChatContent(
+                    onAuthenticate = { controller.startServerAuthorization() },
                     state = state,
                     channelId = channel.id,
                     interactiveChatState = interactiveChatState,
@@ -286,86 +283,6 @@ internal fun PhoneChannelPager(
                     },
                     instanceKey = "phone-${channel.id}",
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun PhoneChannelTabs(
-    channels: List<ChatChannel>,
-    selectedChannelId: String?,
-    pinnedIds: Set<String>,
-    tabTitles: Map<String, String>,
-    attention: Map<String, ChannelAttention>,
-    onSelect: (String) -> Unit,
-    onLongPress: (String) -> Unit,
-) {
-    val listState = rememberLazyListState()
-    val selectedIndex = channels.indexOfFirst { it.id == selectedChannelId }
-    LaunchedEffect(selectedIndex, channels.map(ChatChannel::id)) {
-        if (selectedIndex >= 0) listState.scrollToItem(selectedIndex)
-    }
-    LazyRow(
-        state = listState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        contentPadding = PaddingValues(horizontal = 2.dp),
-    ) {
-        items(channels, key = ChatChannel::id) { channel ->
-            val selected = channel.id == selectedChannelId
-            val channelAttention = attention[channel.id]
-            Surface(
-                modifier = Modifier.combinedClickable(
-                    onClick = { onSelect(channel.id) },
-                    onLongClick = { onLongPress(channel.id) },
-                ),
-                shape = MaterialTheme.shapes.large,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (channel.id in pinnedIds) {
-                        Icon(
-                            Icons.Default.PushPin,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    VerbatimText(
-                        text = tabTitles[channel.id]?.takeIf(String::isNotBlank) ?: "#${channel.displayName}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    )
-                    if ((channelAttention?.mentionCount ?: 0) > 0) {
-                        Spacer(Modifier.width(5.dp))
-                        Badge { VerbatimText(compactCount(channelAttention?.mentionCount ?: 0)) }
-                    } else if ((channelAttention?.unreadCount ?: 0) > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            modifier = Modifier.size(7.dp),
-                            shape = MaterialTheme.shapes.extraLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        ) {}
-                    }
-                }
             }
         }
     }
@@ -653,6 +570,7 @@ internal fun SplitPane(
             } else {
                 key(split.id, channel.id) {
                     ChannelChatContent(
+                        onAuthenticate = { controller.startServerAuthorization() },
                         state = state,
                         channelId = channel.id,
                         interactiveChatState = interactiveChatState,

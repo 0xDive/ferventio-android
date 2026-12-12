@@ -100,6 +100,19 @@ class WorkspaceSplitMessageFilterTest {
         assertTrue(result === messages)
     }
 
+    @Test
+    fun oldModerationRowsDisappearWhenTheRoleIsLost() {
+        val chat = message("1", "regular")
+        val system = message("2", "system", ChatMessageType.SYSTEM)
+        val moderation = message("3", "removed", ChatMessageType.MODERATION)
+        fun visible(mod: Boolean, show: Boolean) = filterWorkspaceSplitMessages(
+            listOf(chat, system, moderation), "", emptyList(), emptyMap(), show, mod,
+        )
+        assertEquals(listOf(chat, system), visible(false, true))
+        assertEquals(listOf(chat, system, moderation), visible(true, true))
+        assertEquals(listOf(chat), visible(true, false))
+    }
+
     private fun message(
         id: String,
         text: String,

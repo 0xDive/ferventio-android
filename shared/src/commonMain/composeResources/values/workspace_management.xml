@@ -1,7 +1,7 @@
 <resources>
     <string name="workspace_add_channel">Add channel</string>
     <string name="workspace_add_channel_title">Add Twitch channel</string>
-    <string name="workspace_channel_login">Channel login</string>
+    <string name="workspace_channel_login">Channel login or link</string>
     <string name="workspace_add">Add</string>
     <string name="workspace_cancel">Cancel</string>
     <string name="workspace_close_channels">Close channels</string>

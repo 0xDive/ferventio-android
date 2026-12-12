@@ -1,6 +1,8 @@
 package io.ferventio.shared
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.uikit.LocalUIViewController
+import platform.UIKit.UIUserInterfaceStyle
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.ComposeUIViewController
 import io.ferventio.app.domain.AppThemeMode
@@ -116,6 +118,15 @@ fun MainViewController(
     onRevokeAllSessions: (() -> Unit)? = null,
 ): UIViewController = ComposeUIViewController {
     val preferences = iosRuntimeState.settings.preferences
+    val viewController = LocalUIViewController.current
+    LaunchedEffect(viewController, preferences.themeMode) {
+        viewController.overrideUserInterfaceStyle = if (preferences.themeMode == AppThemeMode.LIGHT) {
+            UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        } else {
+            UIUserInterfaceStyle.UIUserInterfaceStyleDark
+        }
+        viewController.setNeedsStatusBarAppearanceUpdate()
+    }
     val authenticationState = iosRuntimeState.authentication.state
     val anonymousMode = authenticationState.status == MobileAuthenticationStatus.SIGNED_OUT ||
         authenticationState.status == MobileAuthenticationStatus.FAILED

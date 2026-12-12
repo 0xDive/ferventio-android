@@ -23,6 +23,9 @@ import androidx.compose.material.icons.filled.InsertEmoticon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.heightIn
+import io.ferventio.shared.generated.resources.chat_guest_send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -101,11 +104,30 @@ private const val MAX_CHAT_MESSAGE_LENGTH = 500
 private const val WRITE_CHAT_SCOPE = "user:write:chat"
 
 @Composable
+fun GuestChatButton(
+    label: String,
+    onAuthenticate: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    FilledTonalButton(
+        onClick = onAuthenticate,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp).heightIn(min = 48.dp),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Text(label)
+    }
+}
+
+@Composable
 fun SharedChatComposer(
     channel: ChatChannel,
     replyTarget: ChatMessage?,
     onCancelReply: () -> Unit,
     onSent: () -> Unit,
+    onAuthenticate: (() -> Unit)? = null,
     onUserCardCommand: (String) -> Boolean = { false },
     onModerationCommand: (ConfirmedModerationCommand) -> Boolean = { false },
     onNukeCommand: (NukePreviewConfig) -> Boolean = { false },
@@ -116,6 +138,14 @@ fun SharedChatComposer(
     val authentication = runtime.authentication.state.authentication
 
     if (authentication == null) {
+        if (onAuthenticate != null) {
+            GuestChatButton(
+                label = stringResource(Res.string.chat_guest_send),
+                onAuthenticate = onAuthenticate,
+                modifier = modifier.navigationBarsPadding(),
+            )
+            return
+        }
         Surface(
             modifier = modifier
                 .fillMaxWidth()
@@ -442,10 +472,10 @@ fun SharedChatComposer(
                 modifier = Modifier.weight(1f),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 14.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicTextField(
@@ -549,7 +579,7 @@ fun SharedChatComposer(
                     IconButton(
                         onClick = { emotePickerVisible = !emotePickerVisible },
                         enabled = !sending && hasWriteScope,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             Icons.Default.InsertEmoticon,
@@ -563,7 +593,7 @@ fun SharedChatComposer(
             FilledIconButton(
                 onClick = { submit() },
                 enabled = canSend,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,

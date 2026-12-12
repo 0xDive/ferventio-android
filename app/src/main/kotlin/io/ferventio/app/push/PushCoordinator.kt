@@ -12,6 +12,7 @@ import io.ferventio.app.data.SettingsStore
 import io.ferventio.app.domain.AutoModHeldMessage
 import io.ferventio.app.domain.ChatMessage
 import io.ferventio.app.domain.HighlightAlert
+import io.ferventio.shared.push.ModerationPushPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
@@ -35,6 +37,7 @@ class PushCoordinator(
     private val backendRegistrationGate = PushRegistrationUpsertGate()
     private val json = Json { ignoreUnknownKeys = true }
     private var registrationContextProvider: () -> PushRegistrationContext = { PushRegistrationContext() }
+    private var awaitRegistrationReady: suspend () -> Unit = {}
     private var payloadHandler: (PushNotificationPayload) -> Unit = {}
 
     private val mutableState = MutableStateFlow(
@@ -52,7 +55,11 @@ class PushCoordinator(
     )
     val state: StateFlow<PushUiState> = mutableState.asStateFlow()
 
-    fun setRegistrationContextProvider(provider: () -> PushRegistrationContext) {
+    fun setRegistrationContextProvider(
+        provider: () -> PushRegistrationContext,
+        awaitReady: suspend () -> Unit,
+    ) {
+        awaitRegistrationReady = awaitReady
         registrationContextProvider = provider
     }
 
@@ -331,14 +338,23 @@ class PushCoordinator(
         )
     }
 
-    fun onPushPayload(content: ByteArray) {
+    suspend fun onPushPayload(content: ByteArray) {
         val raw = content.toString(Charsets.UTF_8)
         runCatching { json.decodeFromString<PushNotificationPayload>(raw) }
-            .onSuccess(::onPushPayload)
+            .onSuccess { onPushPayload(it) }
             .onFailure { fail("Некорректный push: ${it.userMessage()}") }
     }
 
-    fun onPushPayload(payload: PushNotificationPayload): Boolean {
+    suspend fun onPushPayload(payload: PushNotificationPayload): Boolean {
+        if (ModerationPushPolicy.requiresRole(payload.type, payload.destination)) {
+            // The messaging service can start the process before channels and roles are restored.
+            withTimeoutOrNull(5_000L) { awaitRegistrationReady() } ?: return false
+            val current = registrationContextProvider()
+            if (!ModerationPushPolicy.canReceive(
+                    payload.channelId, current.userId, current.channelIds, current.moderatorChannelIds,
+                )
+            ) return false
+        }
         val eventId = payload.eventId
         if (!eventId.isNullOrBlank()) {
             val recent = settingsStore.pushRecentEventIds

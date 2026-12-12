@@ -1,6 +1,6 @@
 package io.ferventio.app.ui
 
-internal const val PRIVACY_POLICY_EFFECTIVE_DATE = "01.08.2026"
+internal const val PRIVACY_POLICY_EFFECTIVE_DATE = "12.12.2026"
 
 internal data class PrivacyPolicySection(
     val id: String,

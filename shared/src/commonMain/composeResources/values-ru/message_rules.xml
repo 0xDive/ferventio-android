@@ -1,9 +1,9 @@
 <resources>
     <string name="message_rules_open">Highlights и Ignore</string>
     <string name="message_rules_title">Highlights и Ignore</string>
-    <string name="message_rules_highlights">Highlights</string>
+    <string name="message_rules_highlights">Подсветка</string>
     <string name="message_rules_highlights_intro">Highlights проверяются один раз при получении сообщения. Правило может выделить строку цветом, проиграть звук, показать уведомление, добавить сообщение в Mentions и включить его в split Highlights.</string>
-    <string name="message_rules_ignore">Ignore</string>
+    <string name="message_rules_ignore">Игнорирование</string>
     <string name="message_rules_ignore_intro">Ignore применяется раньше Highlights. Игнорируемые сообщения не создают звук highlight, уведомления и новые записи Mentions.</string>
     <string name="message_rules_empty">Правил пока нет</string>
     <string name="message_rules_add_highlight">Добавить highlight</string>

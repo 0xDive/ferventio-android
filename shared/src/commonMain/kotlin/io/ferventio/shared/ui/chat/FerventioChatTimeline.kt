@@ -44,8 +44,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -84,6 +88,7 @@ import io.ferventio.shared.chat.ChatRuntimeStateHolder
 import io.ferventio.shared.generated.resources.Res
 import io.ferventio.shared.generated.resources.chat_jump_to_live
 import io.ferventio.shared.generated.resources.chat_message_deleted
+import io.ferventio.shared.generated.resources.chat_action_thread
 import io.ferventio.shared.generated.resources.chat_replying_to
 import io.ferventio.shared.generated.resources.chat_retry
 import io.ferventio.shared.generated.resources.chat_send_failed
@@ -127,6 +132,7 @@ fun FerventioChatTimeline(
     autoModHeldMessages: List<AutoModHeldMessage> = emptyList(),
     onAutoModDecision: ((String, Boolean) -> Unit)? = null,
     providedThirdPartyEmotes: Map<String, ThirdPartyEmoteAsset>? = null,
+    onOpenThread: ((ChatMessage) -> Unit)? = null,
 ) {
     val runtime = LocalFerventioRuntimeState.current
     val coroutineScope = rememberCoroutineScope()
@@ -156,6 +162,7 @@ fun FerventioChatTimeline(
         canonicalMessages,
         workspaceFilter,
         preferences.showSystemMessages,
+        canModerate,
         decorations,
     ) {
         filterWorkspaceSplitMessages(
@@ -163,6 +170,7 @@ fun FerventioChatTimeline(
             filter = workspaceFilter,
             decorations = decorations,
             showSystemMessages = preferences.showSystemMessages,
+            canModerate = canModerate,
         )
     }
     val collapsePlan = remember(sourceMessages, preferences.repeatCollapseEnabled) {
@@ -185,7 +193,8 @@ fun FerventioChatTimeline(
     } else {
         sourceMessages
     }
-    val heldAutoModMessages = remember(autoModHeldMessages) {
+    val heldAutoModMessages = remember(autoModHeldMessages, canModerate) {
+        if (!canModerate) return@remember emptyList()
         normalizeHeldAutoModTimelineMessages(autoModHeldMessages)
     }
     val timelineItemCount = messages.size + heldAutoModMessages.size
@@ -401,6 +410,7 @@ fun FerventioChatTimeline(
                             onAuthorClick = onAuthorClick,
                             onReplyRequest = onReplyRequest,
                             onMessageLongPress = onMessageLongPress,
+                            onOpenThread = onOpenThread,
                             onRetryMessage = onRetryMessage,
                             onQuickBan = onQuickBan,
                             onQuickDelete = onQuickDelete,
@@ -689,6 +699,7 @@ private fun ChatMessageRow(
     onAuthorClick: ((ChatMessage) -> Unit)?,
     onReplyRequest: ((ChatMessage) -> Unit)?,
     onMessageLongPress: ((ChatMessage) -> Unit)?,
+    onOpenThread: ((ChatMessage) -> Unit)?,
     onRetryMessage: ((ChatMessage) -> Unit)?,
     onQuickBan: ((ChatMessage) -> Unit)?,
     onQuickDelete: ((ChatMessage) -> Unit)?,
@@ -728,7 +739,7 @@ private fun ChatMessageRow(
             deletedPlaceholder = deletedPlaceholder,
             thirdPartyEmotes = thirdPartyEmotes,
             cheermoteAssetsByPrefix = cheermoteAssets,
-            animatedMediaSupported = supportsAnimatedChatMedia && preferences.animateEmotes,
+            animatedMediaSupported = preferences.animateEmotes,
             showDeletedMessageContent = preferences.showDeletedMessageContent,
         )
     }
@@ -737,15 +748,17 @@ private fun ChatMessageRow(
     }
     val uriHandler = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val mentionColor = MaterialTheme.colorScheme.tertiary
     val metadataColor = MaterialTheme.colorScheme.onSurfaceVariant
     val bodyColor = MaterialTheme.colorScheme.onSurface
     val authorLabel = message.authorLabel(preferences.nameStyle)
-    val rowVerticalPadding = when (preferences.messageDensity) {
-        MessageDensity.COMPACT -> 2.dp
-        MessageDensity.NORMAL -> 5.dp
-        MessageDensity.RELAXED -> 8.dp
+    val background = MaterialTheme.colorScheme.background
+    val mentionColor = remember(preferences.mentionColorArgb, background) {
+        chatMentionColor(preferences.mentionColorArgb, background)
     }
+    val authorColor = remember(message.author.color, background, linkColor) {
+        readableAuthorColor(message.author.color, background, linkColor)
+    }
+    val rowVerticalPadding = chatRowPadding(preferences.messageDensity)
     val emoteScale = preferences.emoteScalePercent / 100f
     val badges = if (preferences.showBadges) presentation.badges else emptyList()
     val avatarImageUrl = message.author.profileImageUrl
@@ -765,7 +778,7 @@ private fun ChatMessageRow(
     )
     val canQuickBan = quickAvailability.canBan && onQuickBan != null
     val canQuickDelete = quickAvailability.canDelete && onQuickDelete != null
-    val showQuickActionStrip = preferences.showTimestamps && (canQuickBan || canQuickDelete)
+    val showQuickActionStrip = canQuickBan || canQuickDelete
     var textLayoutResult by remember(message.id) { mutableStateOf<TextLayoutResult?>(null) }
     val rowModifier = decoration.highlightColorArgb?.let { argb ->
         Modifier
@@ -778,32 +791,31 @@ private fun ChatMessageRow(
 
     Column(modifier = rowModifier) {
         presentation.reply?.let { reply ->
-            Column(
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp, end = 12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.chat_replying_to, reply.authorLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = metadataColor,
-                )
-                reply.bodyPreview?.let { preview ->
-                    Text(
-                        text = preview,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = metadataColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            val attention = LocalFerventioRuntimeState.current.attention
+            val parent = message.reply
+            ChatReplyPreview(
+                author = stringResource(Res.string.chat_replying_to, "@${reply.authorLabel.removePrefix("@")}"),
+                body = reply.bodyPreview,
+                threadLabel = stringResource(Res.string.chat_action_thread),
+                onParent = {
+                    parent?.parentMessageId?.takeIf(String::isNotBlank)?.let { id ->
+                        attention.requestMessageNavigation(channelId = message.channelId, messageId = id)
+                    }
+                },
+                onThread = onOpenThread?.let { open -> { open(message) } },
+                modifier = Modifier.padding(horizontal = 12.dp).padding(top = rowVerticalPadding),
+                highlighted = ownUserId != null && parent?.parentUserId == ownUserId,
+            )
         }
 
+        val timestampSize = MaterialTheme.typography.labelSmall.fontSize
         val text = remember(
             message.id,
             message.timestampMillis,
             message.isAction,
             preferences.showTimestamps,
-            showQuickActionStrip,
+            timestampSize,
+            authorColor,
             metadataColor,
             avatarImageUrl,
             authorLabel,
@@ -814,11 +826,10 @@ private fun ChatMessageRow(
             mentionColor,
         ) {
             buildAnnotatedString {
-                if (preferences.showTimestamps && !showQuickActionStrip) {
-                    withStyle(SpanStyle(color = metadataColor)) {
-                        append("[")
+                if (preferences.showTimestamps) {
+                    withStyle(SpanStyle(color = metadataColor, fontSize = timestampSize)) {
                         append(formatChatTimestamp(message.timestampMillis))
-                        append("] ")
+                        append("  ")
                     }
                 }
                 if (avatarImageUrl != null) {
@@ -831,7 +842,7 @@ private fun ChatMessageRow(
                     append(" ")
                 }
                 val authorStart = length
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = authorColor)) {
                     append(authorLabel)
                 }
                 val authorEnd = length
@@ -858,7 +869,11 @@ private fun ChatMessageRow(
                             return@forEachIndexed
                         }
                         val start = length
-                        append(segment.text)
+                        if (segment.kind == ChatMessageSegmentKind.TEXT) {
+                            appendChatText(segment.text, mentionColor)
+                        } else {
+                            append(segment.text)
+                        }
                         val end = length
                         if (end <= start) return@forEachIndexed
                         when (segment.kind) {
@@ -900,7 +915,10 @@ private fun ChatMessageRow(
             }
         }
 
+        val density = LocalDensity.current
         val inlineContent = remember(
+            density,
+            chat,
             avatarImageUrl,
             authorLabel,
             badges,
@@ -949,17 +967,25 @@ private fun ChatMessageRow(
                 renderSegments.forEachIndexed { index, renderSegment ->
                     if (renderSegment.base.imageUrl == null) return@forEachIndexed
                     if (!renderSegment.base.kind.isInlineEmote()) return@forEachIndexed
+                    val isGif = renderSegment.base.kind == ChatMessageSegmentKind.GIF
                     val bttvVisualState = BttvEmoteVisualState(renderSegment.base.bttvModifiers)
                     put(
                         inlineSegmentId(index),
                         InlineTextContent(
                             placeholder = Placeholder(
-                                width = (1.35f * emoteScale * bttvVisualState.widthMultiplier).em,
-                                height = (1.35f * emoteScale).em,
+                                width = if (isGif) with(density) { 144.dp.toSp() } else (1.35f * emoteScale * bttvVisualState.widthMultiplier).em,
+                                height = if (isGif) with(density) { 100.dp.toSp() } else (1.35f * emoteScale).em,
                                 placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
                             ),
                         ) {
-                            SharedInlineEmoteStack(
+                            if (isGif) {
+                                ChatGif(
+                                    url = renderSegment.base.imageUrl,
+                                    description = renderSegment.base.text,
+                                    animate = preferences.animateEmotes,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else SharedInlineEmoteStack(
                                 base = renderSegment.base,
                                 overlays = renderSegment.overlays,
                                 animationsEnabled = preferences.animateEmotes,
@@ -971,52 +997,57 @@ private fun ChatMessageRow(
             }
         }
 
-        if (showQuickActionStrip) {
-            QuickModerationActionStrip(
-                message = message,
-                canBan = canQuickBan,
-                canDelete = canQuickDelete,
-                confirmActions = localUiPreferences.confirmModerationActions,
-                onBan = onQuickBan?.let { callback -> { callback(message) } },
-                onDelete = onQuickDelete?.let { callback -> { callback(message) } },
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showQuickActionStrip) {
+                QuickModerationActionStrip(
+                    message = message,
+                    canBan = canQuickBan,
+                    canDelete = canQuickDelete,
+                    confirmActions = localUiPreferences.confirmModerationActions,
+                    onBan = onQuickBan?.let { callback -> { callback(message) } },
+                    onDelete = onQuickDelete?.let { callback -> { callback(message) } },
+                )
+            }
+
+            BasicText(
+                text = text,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = if (presentation.reply == null) rowVerticalPadding else 0.dp, bottom = rowVerticalPadding)
+                    .pointerInput(text, onAuthorClick, onReplyRequest, onMessageLongPress, canReply) {
+                        detectTapGestures(
+                            onLongPress = {
+                                when {
+                                    onMessageLongPress != null -> onMessageLongPress(message)
+                                    canReply -> onReplyRequest(message)
+                                }
+                            },
+                            onTap = { position ->
+                                val offset = textLayoutResult?.getOffsetForPosition(position)
+                                    ?: return@detectTapGestures
+                                val link = text.getStringAnnotations(URL_ANNOTATION_TAG, offset, offset).firstOrNull()
+                                if (link != null) {
+                                    runCatching { uriHandler.openUri(link.item) }
+                                    return@detectTapGestures
+                                }
+                                if (onAuthorClick != null) {
+                                    val author = text.getStringAnnotations(AUTHOR_ANNOTATION_TAG, offset, offset)
+                                        .firstOrNull()
+                                    if (author != null) onAuthorClick(message)
+                                }
+                            },
+                        )
+                    },
+                style = MaterialTheme.typography.bodyMedium.copy(color = bodyColor),
+                inlineContent = inlineContent,
+                maxLines = if (preferences.wrapMessageLines) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { textLayoutResult = it },
             )
         }
-
-        BasicText(
-            text = text,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = rowVerticalPadding)
-                .pointerInput(text, onAuthorClick, onReplyRequest, onMessageLongPress, canReply) {
-                    detectTapGestures(
-                        onLongPress = {
-                            when {
-                                onMessageLongPress != null -> onMessageLongPress(message)
-                                canReply -> onReplyRequest(message)
-                            }
-                        },
-                        onTap = { position ->
-                            val offset = textLayoutResult?.getOffsetForPosition(position)
-                                ?: return@detectTapGestures
-                            val link = text.getStringAnnotations(URL_ANNOTATION_TAG, offset, offset).firstOrNull()
-                            if (link != null) {
-                                runCatching { uriHandler.openUri(link.item) }
-                                return@detectTapGestures
-                            }
-                            if (onAuthorClick != null) {
-                                val author = text.getStringAnnotations(AUTHOR_ANNOTATION_TAG, offset, offset)
-                                    .firstOrNull()
-                                if (author != null) onAuthorClick(message)
-                            }
-                        },
-                    )
-                },
-            style = MaterialTheme.typography.bodyMedium.copy(color = bodyColor),
-            inlineContent = inlineContent,
-            maxLines = if (preferences.wrapMessageLines) Int.MAX_VALUE else 1,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { textLayoutResult = it },
-        )
 
         when (message.outgoingState) {
             OutgoingMessageState.SENDING -> Text(
@@ -1072,6 +1103,19 @@ private fun ChatMessageRow(
     }
 }
 
+private fun readableAuthorColor(raw: String?, background: Color, fallback: Color): Color {
+    val hex = raw?.removePrefix("#")?.takeIf { it.length == 6 }?.toIntOrNull(16) ?: return fallback
+    var color = Color(hex or 0xFF000000.toInt())
+    val base = background.luminance()
+    val target = if (base > 0.18f) Color.Black else Color.White
+    repeat(8) {
+        val ink = color.luminance()
+        if ((maxOf(ink, base) + 0.05f) / (minOf(ink, base) + 0.05f) >= 4.5f) return color
+        color = lerp(color, target, 0.2f)
+    }
+    return fallback
+}
+
 private fun ChatMessage.authorLabel(style: ChatNameStyle): String {
     val displayName = author.displayName.trim().ifBlank { author.login.trim() }
     val login = author.login.trim().ifBlank { displayName }
@@ -1120,6 +1164,8 @@ private fun SharedInlineEmoteStack(
         SharedInlineEmote(
             imageUrl = requireNotNull(base.imageUrl),
             code = base.text,
+            animatedAsset = base.animatedAsset,
+            animationsEnabled = animationsEnabled,
             animatedEffects = baseAnimatedEffects,
             modifier = Modifier.fillMaxSize(),
             showFallback = true,
@@ -1135,6 +1181,8 @@ private fun SharedInlineEmoteStack(
             SharedInlineEmote(
                 imageUrl = imageUrl,
                 code = overlay.text,
+                animatedAsset = overlay.animatedAsset,
+                animationsEnabled = animationsEnabled,
                 animatedEffects = overlayAnimatedEffects,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1150,10 +1198,20 @@ private fun SharedInlineEmoteStack(
 private fun SharedInlineEmote(
     imageUrl: String,
     code: String,
+    animatedAsset: Boolean,
+    animationsEnabled: Boolean,
     animatedEffects: BttvAnimatedEffects = BttvAnimatedEffects(),
     modifier: Modifier = Modifier,
     showFallback: Boolean = true,
 ) {
+    if (animatedAsset) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            PlatformChatMedia(imageUrl, code, animationsEnabled, animatedEffects.colorFilter) {
+                if (showFallback) Text("•", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        return
+    }
     val painter = rememberAsyncImagePainter(model = imageUrl)
     val state by painter.state.collectAsState()
     Box(modifier = modifier, contentAlignment = Alignment.Center) {

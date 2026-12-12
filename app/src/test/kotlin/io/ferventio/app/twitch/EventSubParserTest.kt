@@ -635,7 +635,7 @@ class EventSubParserTest {
                         "type": "gif",
                         "text": "FunnyGif",
                         "gif": {
-                          "gif_id": "gif-1",
+                          "id": "gif-1",
                           "url": "https://example.test/gif-1.gif"
                         }
                       }

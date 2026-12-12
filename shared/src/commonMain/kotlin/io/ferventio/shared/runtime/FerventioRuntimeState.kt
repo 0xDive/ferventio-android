@@ -15,6 +15,7 @@ import io.ferventio.shared.chat.TwitchEventSubTransportMaintenanceRuntime
 import io.ferventio.shared.chat.TwitchInteractiveRuntime
 import io.ferventio.shared.history.RuntimeBoundChatHistoryStore
 import io.ferventio.shared.moderation.TwitchModerationRuntime
+import io.ferventio.shared.push.ModerationPushPolicy
 import io.ferventio.shared.push.PushNavigationInbox
 import io.ferventio.shared.push.PushRegistrationStateHolder
 import io.ferventio.shared.settings.SharedAppSettingsStateHolder
@@ -76,6 +77,16 @@ class FerventioRuntimeState(
         history = history,
         localUiPreferences = localUiPreferences,
     )
+
+    fun acceptsPush(type: String?, destination: String?, channelId: String?): Boolean {
+        if (!ModerationPushPolicy.requiresRole(type, destination)) return true
+        return ModerationPushPolicy.canReceive(
+            channelId,
+            authentication.state.authentication?.accessLease?.session?.userId,
+            workspace.channelIds,
+            workspace.moderatorChannelIds,
+        )
+    }
 
     /** Clears durable history and its in-memory presentation without resetting live transport state. */
     suspend fun clearLocalHistory(channelIds: Iterable<String> = workspace.channelIds) {

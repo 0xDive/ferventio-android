@@ -10,7 +10,7 @@ import io.ferventio.app.domain.AutoModBoundary
 import io.ferventio.app.domain.AutoModHeldMessage
 import io.ferventio.app.domain.AutoModMessageStatus
 import io.ferventio.app.domain.ModerationChatSettings
-import io.ferventio.app.domain.RemoteModerationAction
+import io.ferventio.shared.chat.TwitchModerationActionParser
 import io.ferventio.app.domain.ChatNotice
 import io.ferventio.app.domain.ChatReward
 import io.ferventio.app.domain.MessageFlags
@@ -546,7 +546,7 @@ object EventSubParser {
         }
 
         "channel.moderate" -> ChatEvent.ModerationPerformed(
-            parseModerationAction(event, timestamp, eventSubMessageId),
+            TwitchModerationActionParser.parse(event, timestamp, eventSubMessageId),
         )
 
         "channel.chat_settings.update" -> ChatEvent.ChatSettingsUpdated(
@@ -601,57 +601,6 @@ object EventSubParser {
             decidedByUserLogin = event.string("moderator_user_login"),
             decidedByUserName = event.string("moderator_user_name"),
         )
-    }
-
-    private fun parseModerationAction(
-        event: JsonObject,
-        timestamp: String,
-        eventSubMessageId: String,
-    ): RemoteModerationAction {
-        val action = event.string("action").orEmpty()
-        val details = event.objectOrEmpty(action)
-        return RemoteModerationAction(
-            id = eventSubMessageId.ifBlank { "$action:${event.string("broadcaster_user_id")}:$timestamp" },
-            channelId = event.string("broadcaster_user_id").orEmpty(),
-            channelLogin = event.string("broadcaster_user_login").orEmpty(),
-            channelName = event.string("broadcaster_user_name")
-                ?: event.string("broadcaster_user_login").orEmpty(),
-            moderatorId = event.string("moderator_user_id").orEmpty(),
-            moderatorLogin = event.string("moderator_user_login").orEmpty(),
-            moderatorName = event.string("moderator_user_name")
-                ?: event.string("moderator_user_login").orEmpty(),
-            action = action,
-            targetUserId = details.string("user_id") ?: details.string("target_user_id"),
-            targetUserLogin = details.string("user_login") ?: details.string("target_user_login"),
-            targetUserName = details.string("user_name") ?: details.string("target_user_name"),
-            messageId = details.string("message_id"),
-            reason = details.string("reason"),
-            durationSeconds = moderationDurationSeconds(action, details, timestamp),
-            createdAt = timestamp,
-        )
-    }
-
-    private fun moderationDurationSeconds(
-        action: String,
-        details: JsonObject,
-        timestamp: String,
-    ): Int? {
-        details.int("duration_seconds")?.let { return it }
-        details.int("duration")?.let { return it }
-        details.int("wait_time_seconds")?.let { return it }
-        details.int("follow_duration_minutes")?.let { return it * 60 }
-        if (action == "timeout" || action == "shared_chat_timeout") {
-            val expiresAt = details.string("expires_at") ?: return null
-            return runCatching {
-                val started = java.time.Instant.parse(timestamp)
-                val expires = java.time.Instant.parse(expiresAt)
-                java.time.Duration.between(started, expires).seconds
-                    .coerceAtLeast(0L)
-                    .coerceAtMost(Int.MAX_VALUE.toLong())
-                    .toInt()
-            }.getOrNull()
-        }
-        return null
     }
 
     private fun JsonElement.collectBoundaries(target: MutableList<AutoModBoundary>) {
@@ -912,7 +861,7 @@ object EventSubParser {
                     val gif = fragment.objectOrEmpty("gif")
                     ChatFragment.Gif(
                         text = text,
-                        gifId = gif.string("gif_id").orEmpty(),
+                        gifId = gif.string("id") ?: gif.string("gif_id").orEmpty(),
                         url = gif.string("url").orEmpty(),
                     )
                 }

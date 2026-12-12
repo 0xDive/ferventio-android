@@ -41,46 +41,16 @@ internal fun QuickModerationActionStrip(
     val target = message.userLogin.trim().ifBlank { message.userDisplayName.trim() }
     val banBody = stringResource(Res.string.quick_moderation_ban_body)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = formatChatTimestamp(message.timestampMillis),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        if (canBan && onBan != null) {
-            TextButton(
-                onClick = {
-                    if (confirmActions) pendingAction = QuickModerationAction.BAN else onBan()
-                },
-            ) {
-                Text(
-                    text = stringResource(Res.string.quick_moderation_ban),
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        if (canDelete && onDelete != null) {
-            TextButton(
-                onClick = {
-                    if (confirmActions) pendingAction = QuickModerationAction.DELETE else onDelete()
-                },
-            ) {
-                Text(
-                    text = stringResource(Res.string.quick_moderation_delete),
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
+    QuickModerationButtons(
+        banLabel = stringResource(Res.string.quick_moderation_ban),
+        deleteLabel = stringResource(Res.string.quick_moderation_delete),
+        onBan = if (canBan && onBan != null) {
+            { if (confirmActions) pendingAction = QuickModerationAction.BAN else onBan() }
+        } else null,
+        onDelete = if (canDelete && onDelete != null) {
+            { if (confirmActions) pendingAction = QuickModerationAction.DELETE else onDelete() }
+        } else null,
+    )
 
     when (pendingAction) {
         QuickModerationAction.BAN -> AlertDialog(

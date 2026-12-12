@@ -59,6 +59,12 @@ object ChatAssetResolver {
             .replace("{scale}", scale)
     }
 
+    // Twitch requires the complete asset URL, including its original query string.
+    fun twitchGifUrl(value: String): String? = value.takeIf {
+        it.startsWith("https://") && it.substringAfter("https://").substringBefore('/').isNotBlank() &&
+            it.none { char -> char.isWhitespace() || char.isISOControl() }
+    }
+
     fun absoluteImageUrl(value: String?): String? {
         val url = value?.trim().orEmpty()
         if (url.isEmpty()) return null

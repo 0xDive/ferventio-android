@@ -145,12 +145,15 @@ fun FerventioWorkspaceShell(
         }
     }
 
-    LaunchedEffect(pendingPushTarget, canResolveWorkspacePush, pushNavigationChannels) {
+    LaunchedEffect(pendingPushTarget, canResolveWorkspacePush, pushNavigationChannels, state.loadStatus) {
         val target = pendingPushTarget ?: return@LaunchedEffect
         if (target != PushNavigationTarget.PushSettings && !canResolveWorkspacePush) {
             return@LaunchedEffect
         }
 
+        if (target is PushNavigationTarget.Moderation && state.loadStatus == WorkspaceLoadStatus.LOADING) {
+            return@LaunchedEffect
+        }
         val action = resolveWorkspacePushNavigationAction(target, pushNavigationChannels)
         if (action == null) {
             runtime.pushNavigation.consume(target)
@@ -167,8 +170,7 @@ fun FerventioWorkspaceShell(
             }
 
             is WorkspacePushNavigationAction.OpenModeration -> {
-                // Shared moderation controls are channel-contextual, so land on the target channel.
-                selectWorkspaceChannel(action.channelId)
+                if (action.channelId in state.moderatorChannelIds) selectWorkspaceChannel(action.channelId)
             }
 
             is WorkspacePushNavigationAction.OpenMessage -> {
@@ -250,7 +252,7 @@ fun FerventioWorkspaceShell(
                             ?: channel.displayName
                         "#$label"
                     } ?: stringResource(Res.string.app_name),
-                    connectionStatus = runtime.chat.connectionStatus,
+                    connectionStatus = runtime.chat.connectionStatus.takeIf { selectedChannel != null },
                     mentionUnreadCount = runtime.attention.mentionUnreadCount,
                     onOpenChannels = { scope.launch { drawerState.open() } },
                     onOpenSearch = if (runtime.history != null) {
@@ -292,7 +294,7 @@ fun FerventioWorkspaceShell(
                         state.loadStatus == WorkspaceLoadStatus.IDLE ||
                             state.loadStatus == WorkspaceLoadStatus.LOADING -> WorkspaceLoadingState()
                         state.loadStatus == WorkspaceLoadStatus.FAILED && state.channels.isEmpty() -> WorkspaceFailureState()
-                        selectedChannel == null -> WorkspaceEmptyState()
+                        selectedChannel == null -> WorkspaceEmptyState(state, onAddChannel)
                         else -> FerventioWorkspaceResponsiveContent(
                             state = state,
                             savedFilters = runtime.savedFilters.filters,
@@ -456,27 +458,5 @@ private fun WorkspaceFailureState() {
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.error,
         )
-    }
-}
-
-@Composable
-private fun WorkspaceEmptyState() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.workspace_no_channels),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(Res.string.workspace_no_channels_summary),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }

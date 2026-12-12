@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun FerventioSettingsSection(
+fun FerventioSettingsSection(
     title: String,
     modifier: Modifier = Modifier,
     edgeToEdgeContent: Boolean = false,
@@ -23,7 +23,7 @@ internal fun FerventioSettingsSection(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
@@ -37,9 +37,9 @@ internal fun FerventioSettingsSection(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(
-                    start = 20.dp,
+                    start = 16.dp,
                     top = 16.dp,
-                    end = 20.dp,
+                    end = 16.dp,
                     bottom = 8.dp,
                 ),
             )

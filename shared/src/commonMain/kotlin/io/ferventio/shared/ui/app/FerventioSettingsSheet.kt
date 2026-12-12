@@ -3,10 +3,13 @@ package io.ferventio.shared.ui.app
 import kotlin.time.Clock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -89,6 +92,7 @@ import io.ferventio.shared.settings.SharedAppPreferences
 import io.ferventio.shared.settings.SharedAppSettingsStateHolder
 import io.ferventio.shared.settings.SharedSettingsSaveStatus
 import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 
 private enum class SharedSettingsPage {
@@ -214,7 +218,7 @@ internal fun FerventioSettingsSheet(
                 .fillMaxSize()
                 .padding(padding)
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(androidx.compose.runtime.key(page) { rememberScrollState() })
                 .padding(
                     start = horizontalPadding,
                     top = topPadding,
@@ -224,7 +228,7 @@ internal fun FerventioSettingsSheet(
         ) {
             when (page) {
                 SharedSettingsPage.ROOT -> {
-                    if (accountActions.accountManagementAvailable) {
+                    if (accountActions.accountManagementAvailable && runtime.authentication.state.authentication != null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -403,7 +407,7 @@ private fun SettingsHome(
     aboutInfo: FerventioAboutInfo,
     onOpen: (SharedSettingsPage) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         SettingsHomeGroup(stringResource(Res.string.settings_home_chat_group)) {
             SettingsMenuRow(
                 icon = Icons.AutoMirrored.Filled.Chat,
@@ -468,7 +472,7 @@ private fun SettingsHome(
             SettingsMenuRow(
                 icon = Icons.Default.DeleteSweep,
                 title = stringResource(Res.string.image_cache_title),
-                summary = stringResource(Res.string.image_cache_summary),
+                summary = stringResource(Res.string.settings_cache_summary),
                 onClick = { onOpen(SharedSettingsPage.IMAGE_CACHE) },
             )
             SettingsGroupDivider()
@@ -506,7 +510,7 @@ private fun SettingsHome(
 }
 
 @Composable
-private fun SettingsHomeGroup(
+fun SettingsHomeGroup(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -523,7 +527,7 @@ private fun SettingsHomeGroup(
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 1.dp,
@@ -536,15 +540,15 @@ private fun SettingsHomeGroup(
 }
 
 @Composable
-private fun SettingsGroupDivider() {
+fun SettingsGroupDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 58.dp),
+        modifier = Modifier.padding(start = 62.dp),
         color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
 
 @Composable
-private fun SettingsMenuRow(
+fun SettingsMenuRow(
     icon: ImageVector,
     title: String,
     summary: String? = null,
@@ -558,17 +562,19 @@ private fun SettingsMenuRow(
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(25.dp),
-            tint = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            },
-        )
-        Spacer(Modifier.size(14.dp))
+        Surface(
+            modifier = Modifier.size(36.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.padding(7.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (enabled) 1f else 0.45f),
+            )
+        }
+        Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -585,7 +591,7 @@ private fun SettingsMenuRow(
                     text = value,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -846,7 +852,7 @@ private fun AppearanceSettingsPage(
             )
             SettingsChoiceGroup(
                 title = stringResource(Res.string.settings_font_size),
-                options = AppearanceSettingsPresets.FONT_SCALE_PERCENT.map { value -> value to "$value%" },
+                options = (AppearanceSettingsPresets.FONT_SCALE_PERCENT + preferences.fontScalePercent).distinct().sorted().map { value -> value to "$value%" },
                 selected = preferences.fontScalePercent,
                 onSelected = { value -> update { it.copy(fontScalePercent = value) } },
             )
@@ -875,6 +881,26 @@ private fun AppearanceSettingsPage(
                 selected = preferences.nameStyle,
                 onSelected = { value -> update { it.copy(nameStyle = value) } },
             )
+            Text(
+                text = stringResource(Res.string.settings_mention_color),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            ChatColorPicker(
+                labels = stringArrayResource(Res.array.mention_color_names),
+                selected = preferences.mentionColorArgb,
+                onSelected = { value -> update { it.copy(mentionColorArgb = value) } },
+            )
+            ChatStylePreview(
+                title = stringResource(Res.string.chat_preview_title),
+                greeting = stringResource(Res.string.chat_preview_hello),
+                response = stringResource(Res.string.chat_preview_reply),
+                nameStyle = preferences.nameStyle,
+                density = preferences.messageDensity,
+                timestamps = preferences.showTimestamps,
+                mentionArgb = preferences.mentionColorArgb,
+            )
             SettingsSwitchRow(
                 label = stringResource(Res.string.settings_wrap_messages),
                 checked = preferences.wrapMessageLines,
@@ -889,16 +915,6 @@ private fun AppearanceSettingsPage(
                 label = stringResource(Res.string.settings_repeat_collapse),
                 checked = preferences.repeatCollapseEnabled,
                 onCheckedChange = { value -> update { it.copy(repeatCollapseEnabled = value) } },
-            )
-            Text(
-                text = stringResource(Res.string.settings_mention_color),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            SettingsMentionColorPicker(
-                selectedArgb = preferences.mentionColorArgb,
-                onSelected = { value -> update { it.copy(mentionColorArgb = value) } },
             )
             SettingsSwitchRow(
                 label = stringResource(Res.string.settings_show_avatars),
@@ -952,7 +968,7 @@ private fun AppearanceSettingsPage(
             )
             SettingsChoiceGroup(
                 title = stringResource(Res.string.settings_emote_size),
-                options = AppearanceSettingsPresets.EMOTE_SCALE_PERCENT.map { value -> value to "$value%" },
+                options = (AppearanceSettingsPresets.EMOTE_SCALE_PERCENT + preferences.emoteScalePercent).distinct().sorted().map { value -> value to "$value%" },
                 selected = preferences.emoteScalePercent,
                 onSelected = { value -> update { it.copy(emoteScalePercent = value) } },
             )
@@ -1449,7 +1465,6 @@ private fun SettingsSectionTitle(text: String) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SettingsChoiceGroup(
     title: String,
@@ -1457,63 +1472,16 @@ private fun <T> SettingsChoiceGroup(
     selected: T,
     onSelected: (T) -> Unit,
 ) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
-    )
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val buttonModifier = Modifier
-                .widthIn(min = 84.dp)
-                .heightIn(min = 48.dp)
-            if (value == selected) {
-                FilledTonalButton(onClick = { onSelected(value) }, modifier = buttonModifier) {
-                    Text(label, maxLines = 1)
-                }
-            } else {
-                OutlinedButton(onClick = { onSelected(value) }, modifier = buttonModifier) {
-                    Text(label, maxLines = 1)
-                }
-            }
-        }
-    }
+    Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    SettingsSegments(options, selected, onSelected)
 }
 
 @Composable
-private fun SettingsMentionColorPicker(selectedArgb: Long, onSelected: (Long) -> Unit) {
+fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MentionColors.presets.forEach { argb ->
-            val selected = argb == selectedArgb
-            Surface(
-                modifier = Modifier.size(if (selected) 36.dp else 32.dp).clickable { onSelected(argb) },
-                shape = MaterialTheme.shapes.extraLarge,
-                color = Color(argb.toInt()),
-                border = BorderStroke(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.outline,
-                ),
-            ) {
-                Box(Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1521,6 +1489,6 @@ private fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: 
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

@@ -3,6 +3,7 @@ package io.ferventio.app.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
+import androidx.annotation.ArrayRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -23,6 +24,8 @@ internal class AppResourceStrings internal constructor(
     } else {
         context.getString(resourceId, *formatArgs)
     }
+
+    fun stringArray(@ArrayRes resourceId: Int): List<String> = context.resources.getStringArray(resourceId).toList()
 
     fun quantity(
         @PluralsRes resourceId: Int,

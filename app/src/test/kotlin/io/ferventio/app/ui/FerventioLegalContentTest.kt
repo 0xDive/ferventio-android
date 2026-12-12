@@ -16,7 +16,7 @@ class FerventioLegalContentTest {
         )
         val text = sections.flatMap(PrivacyPolicySection::paragraphs).joinToString("\n")
 
-        assertEquals(PRIVACY_POLICY_EFFECTIVE_DATE, "01.08.2026")
+        assertEquals("12.12.2026", PRIVACY_POLICY_EFFECTIVE_DATE)
         assertTrue(text.contains("Example Operator"))
         assertTrue(text.contains("privacy@example.test"))
         assertTrue(text.contains("Android Keystore"))

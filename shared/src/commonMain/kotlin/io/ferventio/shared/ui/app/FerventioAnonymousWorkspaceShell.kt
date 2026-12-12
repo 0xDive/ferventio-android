@@ -46,6 +46,8 @@ import io.ferventio.app.domain.IgnoreRule
 import io.ferventio.app.domain.SavedMessageFilter
 import io.ferventio.shared.generated.resources.Res
 import io.ferventio.shared.generated.resources.app_name
+import io.ferventio.shared.generated.resources.auth_failed_retry
+import io.ferventio.shared.auth.MobileAuthenticationStatus
 import io.ferventio.shared.generated.resources.attention_open
 import io.ferventio.shared.generated.resources.auth_sign_in_with_twitch
 import io.ferventio.shared.generated.resources.history_search_open
@@ -180,7 +182,7 @@ internal fun FerventioAnonymousWorkspaceShell(
                             ?: channel.displayName
                         "#$label"
                     } ?: stringResource(Res.string.app_name),
-                    connectionStatus = runtime.chat.connectionStatus,
+                    connectionStatus = runtime.chat.connectionStatus.takeIf { selectedChannel != null },
                     mentionUnreadCount = runtime.attention.mentionUnreadCount,
                     onOpenChannels = { scope.launch { drawerState.open() } },
                     onOpenSearch = if (runtime.history != null && selectedCanonicalChannelId != null) {
@@ -199,6 +201,13 @@ internal fun FerventioAnonymousWorkspaceShell(
             },
         ) { padding ->
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                if (runtime.authentication.state.status == MobileAuthenticationStatus.FAILED) {
+                    Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                        TextButton(onClick = onAuthenticate, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(Res.string.auth_failed_retry), color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
+                }
                 if (state.loadStatus == WorkspaceLoadStatus.FAILED && state.channels.isNotEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -219,7 +228,7 @@ internal fun FerventioAnonymousWorkspaceShell(
                             state.loadStatus == WorkspaceLoadStatus.LOADING -> AnonymousWorkspaceLoadingState()
                         state.loadStatus == WorkspaceLoadStatus.FAILED && state.channels.isEmpty() ->
                             AnonymousWorkspaceFailureState(onAuthenticate)
-                        selectedChannel == null -> AnonymousWorkspaceEmptyState(onAuthenticate)
+                        selectedChannel == null -> WorkspaceEmptyState(state, onAddChannel, onAuthenticate)
                         else -> FerventioWorkspaceResponsiveContent(
                             state = state,
                             savedFilters = runtime.savedFilters.filters,
@@ -334,32 +343,6 @@ private fun AnonymousWorkspaceFailureState(onAuthenticate: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.error,
             )
-            TextButton(onClick = onAuthenticate) {
-                Text(stringResource(Res.string.auth_sign_in_with_twitch))
-            }
-        }
-    }
-}
-
-@Composable
-private fun AnonymousWorkspaceEmptyState(onAuthenticate: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.workspace_no_channels),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = stringResource(Res.string.workspace_anonymous_no_channels_summary),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
             TextButton(onClick = onAuthenticate) {
                 Text(stringResource(Res.string.auth_sign_in_with_twitch))
             }

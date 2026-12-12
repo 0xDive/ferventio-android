@@ -64,6 +64,7 @@ fun FerventioModeratedChatScreen(
     channel: ChatChannel,
     moderatorChannelIds: Set<String>,
     filterQuery: String = "",
+    onAuthenticate: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val runtime = LocalFerventioRuntimeState.current
@@ -442,6 +443,7 @@ fun FerventioModeratedChatScreen(
                 null
             },
             onMessageLongPress = { message -> messageActionsTarget = message },
+            onOpenThread = { message -> threadTarget = message },
             onRetryMessage = { message ->
                 runtime.authentication.state.authentication?.let { authentication ->
                     scope.launch {
@@ -498,6 +500,7 @@ fun FerventioModeratedChatScreen(
         )
 
         SharedChatComposer(
+            onAuthenticate = onAuthenticate,
             channel = channel,
             replyTarget = replyTarget,
             onCancelReply = { replyTarget = null },

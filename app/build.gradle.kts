@@ -33,11 +33,14 @@ val firebaseApiKey = providers.gradleProperty("FERVENTIO_FIREBASE_API_KEY").orEl
 val firebaseSenderId = providers.gradleProperty("FERVENTIO_FIREBASE_SENDER_ID").orElse("").get()
 val crashlyticsMappingId = providers.gradleProperty("FERVENTIO_CRASHLYTICS_MAPPING_ID").orElse("").get()
 val privacyOperatorName = providers.gradleProperty("FERVENTIO_PRIVACY_OPERATOR_NAME").orElse("").get()
-val configuredPrivacyContact = providers.gradleProperty("FERVENTIO_PRIVACY_CONTACT").orElse("").get()
-val configuredPrivacyPolicyUrl = providers.gradleProperty("FERVENTIO_PRIVACY_POLICY_URL").orElse("").get()
+val officialServer = ferventioServerUrl.trimEnd('/') == productionFerventioServerUrl
+val configuredPrivacyContact = providers.gradleProperty("FERVENTIO_PRIVACY_CONTACT")
+    .orElse(if (officialServer) "contact@godive.dev" else "").get()
+val configuredPrivacyPolicyUrl = providers.gradleProperty("FERVENTIO_PRIVACY_POLICY_URL")
+    .orElse(if (officialServer) "$productionFerventioServerUrl/privacy" else "").get()
 val showPrivacyPolicyInApp = providers
     .gradleProperty("FERVENTIO_SHOW_PRIVACY_POLICY_IN_APP")
-    .orElse("false")
+    .orElse(officialServer.toString())
     .map { value ->
         require(value == "true" || value == "false") {
             "FERVENTIO_SHOW_PRIVACY_POLICY_IN_APP must be either true or false."

@@ -4,6 +4,7 @@ import io.ferventio.app.domain.AutoModHeldMessage
 import io.ferventio.app.domain.HighlightAlert
 import io.ferventio.app.domain.MessageRuleEvaluator
 import io.ferventio.app.domain.StoredAuthentication
+import io.ferventio.app.domain.SystemChatMessages
 import io.ferventio.shared.history.ChatHistoryPersistenceRuntime
 import io.ferventio.shared.settings.SharedMessageRulesSnapshot
 import io.ferventio.shared.settings.SharedMessageRulesStateHolder
@@ -71,6 +72,18 @@ internal class TwitchChatSessionRuntime(
             return true
         }
 
+        if (envelope.type == "notification" && envelope.subscriptionType == "channel.moderate") {
+            val action = TwitchModerationActionParser.parse(
+                envelope.eventPayload ?: return false,
+                envelope.messageTimestamp.orEmpty(),
+                envelope.messageId.orEmpty(),
+            )
+            if (action.channelId !in workspace.moderatorChannelIds || action.action.isBlank()) return true
+            // Do not generate highlights or store moderator-only details in local chat history.
+            state.append(SystemChatMessages.moderation(action))
+            return true
+        }
+
         val mutation = runCatching { TwitchChatMutationEventParser.parse(envelope) }.getOrNull()
         if (mutation != null) {
             when (mutation) {
@@ -105,6 +118,7 @@ internal class TwitchChatSessionRuntime(
         val autoMod = runCatching { TwitchAutoModEventParser.parse(envelope) }.getOrNull()
         if (autoMod != null) {
             val message = autoMod.message
+            if (message.channelId !in workspace.moderatorChannelIds) return true
             when (autoMod) {
                 is TwitchAutoModEvent.Held -> {
                     if (autoModOrderingGuard.shouldAcceptHold(message.messageId)) {

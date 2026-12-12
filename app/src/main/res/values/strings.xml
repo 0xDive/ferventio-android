@@ -1,19 +1,19 @@
 <resources>
     <string name="app_name">Ferventio</string>
     <string name="ferventio_settings_title">Settings</string>
-    <string name="ferventio_settings_chat_group">CHAT</string>
-    <string name="ferventio_settings_features_group">FEATURES</string>
-    <string name="ferventio_settings_data_group">DATA</string>
-    <string name="ferventio_settings_app_group">APP</string>
+    <string name="ferventio_settings_chat_group">Chat</string>
+    <string name="ferventio_settings_features_group">Features</string>
+    <string name="ferventio_settings_data_group">Data</string>
+    <string name="ferventio_settings_app_group">App</string>
     <string name="ferventio_no_account">No account</string>
     <string name="ferventio_twitch_account">Twitch account</string>
     <string name="ferventio_read_only_chats">Read-only chat access</string>
     <string name="ferventio_sign_in">Sign in</string>
     <string name="ferventio_sign_out">Sign out</string>
-    <string name="ferventio_messages_and_appearance">Messages and appearance</string>
+    <string name="ferventio_messages_and_appearance">Messages &amp; appearance</string>
     <string name="ferventio_messages_and_appearance_summary">Avatars, timestamps, badges, deleted messages, and emotes</string>
     <string name="ferventio_input_and_behavior">Input and behavior</string>
-    <string name="ferventio_input_and_behavior_summary">Drafts, Enter behavior, emote rendering, and channel switching</string>
+    <string name="ferventio_input_and_behavior_summary">Sending, emotes and quick moderation</string>
     <string name="ferventio_user_card">User card</string>
     <string name="ferventio_user_card_summary">Timeout presets and moderation action order</string>
     <string name="ferventio_highlights">Highlights</string>
@@ -23,12 +23,12 @@
     <string name="ferventio_filter_language">Filter language</string>
     <string name="ferventio_filter_language_summary">Expressions, preview, filtered splits, and import/export</string>
     <string name="ferventio_notifications">Notifications</string>
-    <string name="ferventio_local_history">Local history</string>
-    <string name="ferventio_local_history_summary">Message retention and history cleanup</string>
+    <string name="ferventio_local_history">History</string>
+    <string name="ferventio_local_history_summary">Recent messages and local retention</string>
     <string name="ferventio_image_cache">Image cache</string>
     <string name="ferventio_image_cache_summary">Emotes, badges, and avatars</string>
     <string name="ferventio_export_and_sync">Export and sync</string>
-    <string name="ferventio_export_and_sync_summary">Backups and moving settings between devices</string>
+    <string name="ferventio_export_and_sync_summary">Backup, restore and synced settings revision</string>
     <string name="ferventio_diagnostics">Diagnostics</string>
     <string name="ferventio_diagnostics_summary">Twitch transport, Room, and connection state</string>
     <string name="ferventio_about_title">About</string>
@@ -125,10 +125,10 @@
     <string name="ferventio_quick_delete_confirm_title">Delete this message?</string>
     <string name="ferventio_quick_delete_confirm_body">The message will be removed from Twitch chat.</string>
     <string name="ferventio_quick_action_cancel">Cancel</string>
-    <string name="ferventio_quick_ban_setting">Quick Ban next to timestamp</string>
-    <string name="ferventio_quick_ban_setting_summary">Show a compact Ban button on messages when you can moderate the channel. Ban still requires confirmation.</string>
-    <string name="ferventio_quick_delete_setting">Quick Delete next to timestamp</string>
-    <string name="ferventio_quick_delete_setting_summary">Show a compact Delete button on messages when you can moderate the channel. Delete still requires confirmation.</string>
+    <string name="ferventio_quick_ban_setting">Show quick ban button</string>
+    <string name="ferventio_quick_ban_setting_summary">Available in chats where you can ban users.</string>
+    <string name="ferventio_quick_delete_setting">Show quick delete button</string>
+    <string name="ferventio_quick_delete_setting_summary">Available in chats where you can delete messages.</string>
     <string name="ferventio_nuke_preview_title">Nuke preview</string>
     <string name="ferventio_nuke_query_label">Phrase or pattern</string>
     <string name="ferventio_nuke_plain_text">Plain text</string>
@@ -411,7 +411,7 @@ Custom: </string>
     <string name="ui_aktivnye_migracii_1_2_3_4_5_6_7_8_9_istoriya_mention_eb1e027c">Active migrations: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. History, Mentions, and scroll positions are preserved without destructive migration.</string>
     <string name="ui_aktivnyy_ban_ili_taymaut_budet_snyat_nemedlenno_ee001507">The active ban or timeout will be removed immediately.</string>
     <string name="ui_animirovannyy_133e67cd">Animated</string>
-    <string name="ui_animirovat_emotes_816fbe7b">Animate emotes</string>
+    <string name="ui_animirovat_emotes_816fbe7b">Animate emotes and GIFs</string>
     <string name="ui_anonim_3924e89d">Anonymous</string>
     <string name="ui_b_923f9729">B</string>
     <string name="ui_bany_b9a0a01a">Bans</string>
@@ -440,7 +440,7 @@ Custom: </string>
     <string name="ui_vladelec_kanala_1468689e">Broadcaster</string>
     <string name="ui_voydi_cherez_twitch_dlya_moderacii_82a8e1b1">Sign in with Twitch to use moderation</string>
     <string name="ui_voydi_cherez_twitch_chtoby_otpravlyat_soobscheniya_788a8ae0">Sign in with Twitch to send messages</string>
-    <string name="ui_voydi_cherez_twitch_chtoby_pisat_015e949d">Sign in with Twitch to send messages</string>
+    <string name="ui_voydi_cherez_twitch_chtoby_pisat_015e949d">Sign in with Twitch to chat</string>
     <string name="ui_voyti_cherez_sayt_ferventio_06f13346">Sign in on the Ferventio website</string>
     <string name="ui_vosstanavlivaem_avtonomnoe_soedinenie_e67ddd88">Restoring the standalone connection</string>
     <string name="ui_vosstanavlivaem_kanaly_i_istoriyu_50dde7ff">Restoring channels and history…</string>
@@ -482,7 +482,7 @@ Custom: </string>
     <string name="ui_deystvuet_s_arg_35d29c01">Effective from %1$s</string>
     <string name="ui_diagnostika_skopirovana_a2d114d8">Diagnostics copied</string>
     <string name="ui_dlya_arg_ne_ukazan_argument_arg_ee745536">/%1$s is missing the {%2$s} argument</string>
-    <string name="ui_dlya_emotes_badges_i_dopolnitelnoy_publichnoy_metada_fa5976af">For emotes, badges, and additional public metadata, the app may contact BTTV, FrankerFaceZ, 7TV, IVR.fi, and their CDNs. These providers receive network request metadata.</string>
+    <string name="ui_dlya_emotes_badges_i_dopolnitelnoy_publichnoy_metada_fa5976af">Ferventio may load GIFs, emotes, badges and public metadata from GIPHY, BTTV, FrankerFaceZ, 7TV, IVR.fi and their content delivery networks. These providers receive network request metadata, including your IP address.</string>
     <string name="ui_dlya_push_uvedomleniy_play_sborka_registriruet_fcm_t_36b8c9e5">For push notifications, the Play build registers an FCM token and installation ID with the configured Ferventio Server.</string>
     <string name="ui_dlya_vosstanovleniya_nuzhen_vhod_cherez_server_ferve_2309baa9">Restoring requires signing in through Ferventio Server</string>
     <string name="ui_dlya_dostupa_ispravleniya_ili_udaleniya_dannyh_kotor_7a1ad3fe">To access, correct, or delete data stored by a specific Ferventio Server, contact its operator using the privacy contact listed above.</string>
@@ -778,7 +778,7 @@ Custom: </string>
     <string name="ui_novyy_interval_096408bc">New duration</string>
     <string name="ui_novyy_filtr_c18fd5be">New filter</string>
     <string name="ui_nuzhno_razreshit_konflikt_af87ae3e">Conflict needs attention</string>
-    <string name="ui_oba_5ea5e35e">Both</string>
+    <string name="ui_oba_5ea5e35e">Name + login</string>
     <string name="ui_obnaruzhen_cikl_polzovatelskih_komand_arg_4e1f6177">Detected a custom-command cycle: /%1$s</string>
     <string name="ui_obnovit_c2f668e5">Refresh</string>
     <string name="ui_obnovlenie_twitch_tokena_arg_406bdff8">Refreshing Twitch token: %1$s</string>
@@ -875,7 +875,7 @@ Custom: </string>
     <string name="ui_perepodklyuchit_91c2406a">Reconnect</string>
     <string name="ui_perepodklyuchit_eventsub_53cd2f93">Reconnect EventSub</string>
     <string name="ui_plotno_48ebd639">Compact</string>
-    <string name="ui_plotnost_soobscheniy_19ac827c">Message density</string>
+    <string name="ui_plotnost_soobscheniy_19ac827c">Message spacing</string>
     <string name="ui_po_umolchaniyu_469631cb">Reset to defaults</string>
     <string name="ui_povrezhdennyy_device_secret_a70367dc">Corrupted device secret</string>
     <string name="ui_povtor_cherez_arg_s_popytka_arg_iz_arg_19b7ee4a">Retrying in %1$s s (attempt %2$s of %3$s)</string>
@@ -1118,7 +1118,7 @@ Custom: </string>
     <string name="ui_ssylka_avtorizacii_istekla_zapusti_vhod_esche_raz_f243a987">The authorization link expired. Start sign-in again.</string>
     <string name="ui_staticheskiy_4e3090a8">Static</string>
     <string name="ui_status_arg_b4f04e5f">Status: %1$s</string>
-    <string name="ui_stil_imeni_49d958ef">Name style</string>
+    <string name="ui_stil_imeni_49d958ef">Author name</string>
     <string name="ui_stranica_emouta_e4365f77">Emote page</string>
     <string name="ui_stroka_ne_zakryta_b05add11">String is not closed</string>
     <string name="ui_strokovyy_operator_01aa940e">String operator</string>
@@ -1234,4 +1234,36 @@ Custom: </string>
     <string name="ui_eto_soobschenie_esche_nelzya_zakrepit_bc530d47">This message cannot be pinned yet</string>
     <string name="ui_eto_ustroystvo_otozvano_servernye_sessii_i_push_regi_2627b50e">This device was revoked. Server sessions and push registration were deleted; local history was preserved.</string>
     <string name="ui_yazyk_filtrov_4cec2739">Filter language</string>
+    <string name="workspace_welcome">Open a Twitch chat</string>
+    <string name="workspace_guest_summary">Read chat as a guest. Sign in with Twitch to send messages and moderate.</string>
+    <string name="workspace_account_summary">Add your first channel, then swipe between chats.</string>
+    <string name="workspace_sign_in">Sign in with Twitch</string>
+    <string name="chat_preview_title">Chat preview</string>
+    <string name="chat_preview_hello">Hi everyone!</string>
+    <string name="chat_preview_reply">hello!</string>
+    <string-array name="mention_color_names">
+        <item>Gold</item>
+        <item>Purple</item>
+        <item>Blue</item>
+        <item>Green</item>
+        <item>Orange</item>
+        <item>Red</item>
+    </string-array>
+    <string name="chat_emote_section">Emotes and GIFs</string>
+    <string name="chat_settings_wrap_messages">Wrap long messages</string>
+    <string name="chat_settings_auto_scroll">Auto-scroll new messages</string>
+    <string name="chat_settings_repeat_collapse">Collapse repeated messages</string>
+    <string name="chat_settings_show_avatars">Show avatars</string>
+    <string name="chat_settings_show_badges">Show badges</string>
+    <string name="chat_settings_show_timestamps">Show timestamps</string>
+    <string name="chat_settings_show_deleted_content">Show deleted message text</string>
+    <string name="chat_settings_show_system_messages">Show system messages</string>
+    <string name="chat_settings_bttv">BetterTTV emotes</string>
+    <string name="chat_settings_ffz">FrankerFaceZ emotes</string>
+    <string name="chat_settings_7tv">7TV emotes</string>
+    <string name="chat_settings_animate_emotes">Animate emotes and GIFs</string>
+    <string name="settings_notifications_summary">Permissions and message alerts</string>
+    <string name="chat_waiting_for_messages">Waiting for messages…</string>
+    <string name="workspace_channel_login">Channel login or link</string>
+    <string name="workspace_channel_example">twitch.tv/twitchdev</string>
 </resources>
