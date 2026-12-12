@@ -1,5 +1,10 @@
 package io.ferventio.shared.ui.chat
 
+import io.ferventio.app.domain.ComposerEmoteVisuals
+import io.ferventio.app.domain.EmoteCatalogRanking
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +50,26 @@ import io.ferventio.shared.generated.resources.chat_emotes
 import io.ferventio.shared.generated.resources.settings_close
 import org.jetbrains.compose.resources.stringResource
 
+internal class SharedComposerCatalog(emotes: List<ThirdPartyEmoteAsset>) {
+    val search = EmoteCatalogRanking.buildSearchIndex(emotes)
+    val visuals = ComposerEmoteVisuals.buildIndex(emotes)
+    val sorted = search.byUsageKey.values.sortedWith(
+        compareByDescending<ThirdPartyEmoteAsset> { it.scope == EmoteScope.CHANNEL }
+            .thenBy { providerRank(it.provider) }
+            .thenBy(Comparator<String> { a, b -> a.compareTo(b, ignoreCase = true) }) { it.code },
+    )
+}
+
+@Composable
+internal fun rememberComposerCatalog(channelId: String, emotes: List<ThirdPartyEmoteAsset>): SharedComposerCatalog {
+    var prepared by remember(channelId) { mutableStateOf(SharedComposerCatalog(emptyList())) }
+    LaunchedEffect(channelId, emotes) {
+        prepared = withContext(Dispatchers.Default) { SharedComposerCatalog(emotes) }
+    }
+    PreloadPickerEmotes(remember(prepared) { prepared.sorted.take(8) }, 38.dp)
+    return prepared
+}
+
 @Composable
 internal fun SharedEmotePickerPanel(
     emotes: List<ThirdPartyEmoteAsset>,
@@ -52,22 +77,19 @@ internal fun SharedEmotePickerPanel(
     onDismiss: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val visible = remember(emotes, query) {
-        val normalized = query.trim().lowercase()
-        emotes.asSequence()
-            .distinctBy { asset -> asset.provider to asset.id }
-            .filter { asset ->
-                normalized.isEmpty() ||
-                    asset.code.lowercase().contains(normalized) ||
-                    asset.provider.lowercase().contains(normalized)
+    var matches by remember(emotes) { mutableStateOf(emptyList<ThirdPartyEmoteAsset>()) }
+    LaunchedEffect(emotes, query) {
+        val normalized = query.trim()
+        if (normalized.isNotEmpty()) {
+            matches = withContext(Dispatchers.Default) {
+                emotes.filter { asset ->
+                    asset.code.contains(normalized, ignoreCase = true) ||
+                        asset.provider.contains(normalized, ignoreCase = true)
+                }
             }
-            .sortedWith(
-                compareByDescending<ThirdPartyEmoteAsset> { it.scope == EmoteScope.CHANNEL }
-                    .thenBy { providerRank(it.provider) }
-                    .thenBy { it.code.lowercase() },
-            )
-            .toList()
+        }
     }
+    val visible = if (query.isBlank()) emotes else matches
 
     Surface(
         modifier = Modifier
@@ -139,7 +161,7 @@ internal fun SharedEmotePickerPanel(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 AsyncImage(
-                                    model = asset.bestPickerImageUrl(),
+                                    model = asset.pickerImageUrl(),
                                     contentDescription = asset.code,
                                     modifier = Modifier.size(44.dp).padding(3.dp),
                                     contentScale = ContentScale.Fit,
@@ -151,12 +173,6 @@ internal fun SharedEmotePickerPanel(
             }
         }
     }
-}
-
-private fun ThirdPartyEmoteAsset.bestPickerImageUrl(): String = when {
-    imageUrl2x.isNotBlank() -> imageUrl2x
-    imageUrl1x.isNotBlank() -> imageUrl1x
-    else -> imageUrl3x
 }
 
 private fun providerRank(provider: String): Int = when (provider.lowercase()) {

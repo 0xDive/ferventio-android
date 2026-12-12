@@ -1,5 +1,7 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.app.ModerationSwipeSettings
+import io.ferventio.shared.ui.app.RevisionPages
 import io.ferventio.shared.ui.app.ChatStylePreview
 import io.ferventio.shared.ui.app.ChatColorPicker
 import io.ferventio.shared.ui.app.FerventioSettingsSection
@@ -435,9 +437,16 @@ internal fun SettingsScreen(
     }
     BackHandler(onBack = navigateBack)
 
-    LaunchedEffect(page, state.settingsSyncEnabled) {
-        if (page == SettingsPage.BACKUP_SYNC && state.settingsSyncEnabled) {
-            controller.loadSettingsSyncHistory()
+    var showRevisions by remember(page, state.settingsSyncEnabled) { mutableStateOf(false) }
+    var loadingRevisions by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(showRevisions) {
+        if (showRevisions) {
+            loadingRevisions = true
+            try {
+                controller.loadSettingsSyncHistory()?.join()
+            } finally {
+                loadingRevisions = false
+            }
         }
     }
 
@@ -840,6 +849,7 @@ internal fun SettingsScreen(
                                     checked = quickModerationPreference.showDelete,
                                     onCheckedChange = quickModerationPreference::setShowDelete,
                                 )
+                                ModerationSwipeSettings(quickModerationPreference.swipes, quickModerationPreference::updateSwipes)
                                 LocalizedText(
                                     "Черновик и история отправленных сообщений сохраняются отдельно для каждого канала. На аппаратной клавиатуре ↑/↓ открывают историю, а Tab выбирает подсказку.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1215,13 +1225,13 @@ internal fun SettingsScreen(
                                         LocalizedText("Синхронизировать")
                                     }
                                     OutlinedButton(
-                                        onClick = controller::loadSettingsSyncHistory,
+                                        onClick = { showRevisions = !showRevisions },
                                         enabled = state.settingsSyncEnabled,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Icon(Icons.Default.History, contentDescription = null)
                                         Spacer(Modifier.width(5.dp))
-                                        LocalizedText("История")
+                                        LocalizedText(if (showRevisions) "Скрыть" else "История")
                                     }
                                 }
                                 state.settingsSyncConflict?.let { conflict ->
@@ -1259,10 +1269,15 @@ internal fun SettingsScreen(
                                 }
                             }
                         }
-                        if (state.settingsSyncHistory.isNotEmpty()) {
+                        if (showRevisions) {
                             item {
                                 SettingsSection("История изменений") {
-                                    state.settingsSyncHistory.forEach { entry ->
+                                    if (loadingRevisions) {
+                                        CircularProgressIndicator(Modifier.size(20.dp))
+                                    } else if (state.settingsSyncHistory.isEmpty()) {
+                                        LocalizedText("Нет данных")
+                                    }
+                                    RevisionPages(state.settingsSyncHistory) { entry ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1286,7 +1301,7 @@ internal fun SettingsScreen(
                                             }
                                             OutlinedButton(
                                                 onClick = { controller.restoreSettingsSyncRevision(entry.revision) },
-                                                enabled = entry.revision != state.settingsSyncRevision &&
+                                                enabled = !loadingRevisions && entry.revision != state.settingsSyncRevision &&
                                                     state.settingsSyncStatus != SettingsSyncStatus.SYNCING,
                                             ) { LocalizedText("Восстановить") }
                                         }

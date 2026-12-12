@@ -15,7 +15,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -65,16 +64,21 @@ fun QuickModerationButtons(
     onBan: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
-    if (onBan != null) {
-        IconButton(onClick = onBan) {
-            Icon(Icons.Default.Block, contentDescription = banLabel, tint = MaterialTheme.colorScheme.error)
-        }
+    @Composable
+    fun action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, click: () -> Unit) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = click)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .size(16.dp),
+        )
     }
-    if (onDelete != null) {
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Default.Delete, contentDescription = deleteLabel, tint = MaterialTheme.colorScheme.error)
-        }
-    }
+
+    if (onBan != null) action(Icons.Default.Block, banLabel, onBan)
+    if (onDelete != null) action(Icons.Default.Delete, deleteLabel, onDelete)
 }
 
 @Composable

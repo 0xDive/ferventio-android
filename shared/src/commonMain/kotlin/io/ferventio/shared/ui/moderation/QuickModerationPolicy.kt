@@ -15,19 +15,30 @@ fun quickModerationAvailability(
     canModerate: Boolean,
     preferences: SharedLocalUiPreferences,
 ): QuickModerationAvailability {
-    val broadcaster = message.badges.any { badge -> badge.setId == "broadcaster" }
+    val targets = moderationTargets(message, ownUserId, canModerate)
     return QuickModerationAvailability(
-        canBan = preferences.showQuickBan &&
-            canModerate &&
+        canBan = preferences.showQuickBan && targets.canBan,
+        canDelete = preferences.showQuickDelete && targets.canDelete,
+    )
+}
+
+internal fun moderationTargets(
+    message: ChatMessage,
+    ownUserId: String?,
+    canModerate: Boolean,
+): QuickModerationAvailability {
+    val broadcaster = message.userId == message.channelId || message.badges.any { badge -> badge.setId == "broadcaster" }
+    return QuickModerationAvailability(
+        canBan = canModerate &&
             !message.isDeleted &&
             !message.isSystem &&
             message.userId.isNotBlank() &&
             message.userId != ownUserId &&
             !broadcaster,
-        canDelete = preferences.showQuickDelete &&
-            canModerate &&
+        canDelete = canModerate &&
             !message.isDeleted &&
             !message.isSystem &&
-            message.id.isNotBlank(),
+            message.id.isNotBlank() &&
+            !(message.serverMessageId ?: message.id).startsWith("local-"),
     )
 }

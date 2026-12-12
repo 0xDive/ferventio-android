@@ -54,4 +54,6 @@
     <string name="settings_notifications_section">Push notifications</string>
     <string name="settings_back">Back</string>
     <string name="settings_cache_summary">Emotes, badges, and avatars</string>
+    <string name="revisions_newer">Newer revisions</string>
+    <string name="revisions_older">Older revisions</string>
 </resources>

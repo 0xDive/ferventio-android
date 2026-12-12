@@ -1,5 +1,6 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.chat.AutoModSwipeRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -228,7 +229,7 @@ internal fun AutoModInlineReviewCard(
     onApprove: () -> Unit,
     onDeny: () -> Unit,
 ) {
-    val allowColor = if (isSystemInDarkTheme()) Color(0xFF39F23F) else Color(0xFF167D20)
+    val allowColor = MaterialTheme.colorScheme.primary
     val localizedReason = localizedString(autoModInlineReason(message))
     val publishExplanation = localizedString("Разрешение опубликует сообщение в чате.")
     Surface(
@@ -510,11 +511,18 @@ private fun AutoModPanel(
             } else {
                 item { SectionTitle("Ожидают решения · ${held.size}") }
                 items(held, key = { "held:${it.messageId}" }) { message ->
-                    AutoModMessageCard(
-                        message = message,
-                        onApprove = { onDecision(message.messageId, true) },
-                        onDeny = { pendingDeny = message },
-                    )
+                    AutoModSwipeRow(
+                        enabled = true,
+                        onDecision = { approve ->
+                            if (approve) onDecision(message.messageId, true) else pendingDeny = message
+                        },
+                    ) {
+                        AutoModMessageCard(
+                            message = message,
+                            onApprove = { onDecision(message.messageId, true) },
+                            onDeny = { pendingDeny = message },
+                        )
+                    }
                 }
             }
             if (recent.isNotEmpty()) {
@@ -526,7 +534,7 @@ private fun AutoModPanel(
         }
     }
 
-    pendingDeny?.let { message ->
+    pendingDeny?.takeIf { target -> held.any { it.messageId == target.messageId } }?.let { message ->
         AlertDialog(
             onDismissRequest = { pendingDeny = null },
             title = { LocalizedText("Отклонить сообщение?") },

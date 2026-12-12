@@ -1,5 +1,13 @@
 package io.ferventio.app.ui
 
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import io.ferventio.shared.ui.user.appendUserMentionDraft
+import io.ferventio.shared.ui.chat.ModerationSwipeRow
+import io.ferventio.shared.ui.chat.AutoModSwipeRow
+import io.ferventio.shared.settings.SwipeAction
 import io.ferventio.shared.ui.chat.GuestChatButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -213,7 +221,7 @@ import io.ferventio.app.domain.NukeComposerCommandParser
 import io.ferventio.app.domain.NukeExecutionPlan
 import io.ferventio.app.domain.NukePreviewConfig
 import io.ferventio.app.domain.ComposerAutocomplete
-import io.ferventio.app.domain.ComposerEmoteVisuals
+import io.ferventio.shared.ui.chat.PreloadPickerEmotes
 import io.ferventio.app.domain.ComposerSuggestion
 import io.ferventio.app.domain.ChatFragment
 import io.ferventio.app.domain.ChatMessage
@@ -356,11 +364,12 @@ internal fun ChannelChatContent(
     onRetryMessage: (ChatMessage) -> Unit = {},
     onDeleteMessage: (ChatMessage) -> Unit = {},
     onQuickBan: (ChatMessage) -> Unit = {},
+    onQuickTimeout: (ChatMessage, Int) -> Unit = { _, _ -> },
     onPinMessage: (ChatMessage) -> Unit = {},
     onUnpinMessage: (String, String) -> Unit = { _, _ -> },
     onRefreshPinnedMessage: (String) -> Unit = {},
     onAutoModDecision: (String, Boolean) -> Unit = { _, _ -> },
-    onEmoteUsed: (ThirdPartyEmoteAsset) -> Unit = {},
+    onEmotesUsed: (List<ThirdPartyEmoteAsset>) -> Unit = {},
     onToggleFavoriteEmote: (ThirdPartyEmoteAsset) -> Unit = {},
     onOpenUser: (ChatMessage) -> Unit,
     onScrollPositionChanged: (String, String?, Int, Int, Boolean) -> Unit,
@@ -525,7 +534,7 @@ internal fun ChannelChatContent(
     )
     val coroutineScope = rememberCoroutineScope()
     val visibleMessageIds by remember(listState) {
-        derivedStateOf {
+        derivedStateOf(structuralEqualityPolicy()) {
             listState.layoutInfo.visibleItemsInfo
                 .asSequence()
                 .mapNotNull { item -> item.key as? String }
@@ -593,16 +602,13 @@ internal fun ChannelChatContent(
         }
     }
     val catalog = state.emoteCatalogByChannel[channelId].orEmpty()
-    val emoteSearchIndex = remember(catalog) {
-        EmoteCatalogRanking.buildSearchIndex(catalog)
-    }
+    val prepared = rememberEmotePickerCatalog(channelId, channel?.displayName ?: "Канал", catalog)
+    val emoteSearchIndex = prepared.searchIndex
     val emoteUsageRanking = remember(state.recentEmoteKeys) {
         EmoteCatalogRanking.buildUsageRanking(state.recentEmoteKeys)
     }
-    val emoteCatalogByProviderAndId = remember(catalog) {
-        catalog.associateBy { asset -> asset.provider to asset.id }
-    }
-    val composerEmoteIndex = remember(catalog) { ComposerEmoteVisuals.buildIndex(catalog) }
+    val emoteCatalogByProviderAndId = prepared.byProviderAndId
+    val composerEmoteIndex = prepared.composerIndex
     val composerRichText = remember(input, composerEmoteIndex, state.showComposerEmoteImages) {
         if (state.showComposerEmoteImages) buildComposerRichText(input, composerEmoteIndex) else null
     }
@@ -888,7 +894,7 @@ internal fun ChannelChatContent(
             }
         }
         if (onSend(outgoingText, replyTarget?.id)) {
-            EmoteCatalogRanking.usedInText(outgoingText, catalog).forEach(onEmoteUsed)
+            onEmotesUsed(EmoteCatalogRanking.usedInText(outgoingText, emoteSearchIndex))
             onDraftChange("")
             replyTarget = null
             historyIndex = -1
@@ -1102,6 +1108,20 @@ internal fun ChannelChatContent(
             messageActionsTarget = message
         }
     }
+    var editValue by remember(instanceKey) { mutableStateOf(TextFieldValue()) }
+    val composerFocus = remember(instanceKey) { FocusRequester() }
+    val latestMention by rememberUpdatedState<(ChatMessage) -> Unit> { message ->
+        val updated = appendUserMentionDraft(input, message.userLogin)
+        if (updated != input) {
+            onDraftChange(updated)
+            showEmotePicker = false
+            historyIndex = -1
+            autocompleteIndex = 0
+            composerFocus.requestFocus()
+            keyboardController?.show()
+        }
+    }
+    val mentionFromRow: (ChatMessage) -> Unit = remember(instanceKey) { { latestMention(it) } }
     val replyFromRow: (ChatMessage) -> Unit = remember {
         { message -> replyTarget = message }
     }
@@ -1209,42 +1229,58 @@ internal fun ChannelChatContent(
                     contentType = { message -> message.type.name },
                 ) { message ->
                     Column {
-                        MessageRow(
+                        ModerationSwipeRow(
                             message = message,
-                            profile = profilesById[message.userId],
-                            hydratedUserColor = state.userColorsById[message.userId],
-                            showAvatar = state.showAvatars,
-                            showBadges = state.showBadges,
-                            showTimestamp = state.showTimestamps,
-                            showQuickBanButton = quickModerationPreference.showBan,
-                            showQuickDeleteButton = quickModerationPreference.showDelete,
-                            canModerate = canModerateChannel,
-                            quickModerationStrings = quickModerationStrings,
-                            onQuickBan = onQuickBan,
-                            onQuickDelete = onDeleteMessage,
-                            showDeletedMessageContent = state.showDeletedMessageContent,
-                            animateEmotes = state.animateEmotes &&
-                                !listState.isScrollInProgress &&
-                                message.id in visibleMessageIds,
-                            emoteScalePercent = state.emoteScalePercent,
-                            messageDensity = state.messageDensity,
-                            chatNameStyle = state.chatNameStyle,
-                            wrapMessageLines = state.wrapMessageLines,
-                            mentionColorArgb = state.mentionColorArgb,
-                            renderAssets = messageRenderAssets,
-                            frankerFaceZBadges = ffzBadgeListsByUser[message.userId]
-                                ?: ImmutableBadgeAssetList.Empty,
-                            onOpenUser = openUserFromRow,
-                            onOpenEmote = openEmoteFromRow,
                             ownUserId = currentUserId,
-                            highlighted = highlightedMessageId == message.id,
-                            decoration = messageDecorations[message.id] ?: MessageDecoration(),
-                            onNavigateToMessage = navigateToMessage,
-                            onOpenReplyThread = openReplyThreadFromRow,
-                            onRetry = retryMessageFromRow,
-                            onOpenActions = openActionsFromRow,
-                            onReply = replyFromRow,
-                        )
+                            canModerate = canModerateChannel && canWrite,
+                            swipes = quickModerationPreference.swipes,
+                            confirm = quickModerationPreference.confirmActions,
+                            onAction = { action ->
+                                when (action) {
+                                    SwipeAction.Delete -> onDeleteMessage(message)
+                                    SwipeAction.Ban -> onQuickBan(message)
+                                    is SwipeAction.Timeout -> onQuickTimeout(message, action.seconds)
+                                }
+                            },
+                        ) {
+                            MessageRow(
+                                message = message,
+                                profile = profilesById[message.userId],
+                                hydratedUserColor = state.userColorsById[message.userId],
+                                showAvatar = state.showAvatars,
+                                showBadges = state.showBadges,
+                                showTimestamp = state.showTimestamps,
+                                showQuickBanButton = quickModerationPreference.showBan,
+                                showQuickDeleteButton = quickModerationPreference.showDelete,
+                                canModerate = canModerateChannel,
+                                quickModerationStrings = quickModerationStrings,
+                                onQuickBan = onQuickBan,
+                                confirmQuickActions = quickModerationPreference.confirmActions,
+                                onMention = if (canWrite) mentionFromRow else null,
+                                onQuickDelete = onDeleteMessage,
+                                showDeletedMessageContent = state.showDeletedMessageContent,
+                                animateEmotes = state.animateEmotes &&
+                                    message.id in visibleMessageIds,
+                                emoteScalePercent = state.emoteScalePercent,
+                                messageDensity = state.messageDensity,
+                                chatNameStyle = state.chatNameStyle,
+                                wrapMessageLines = state.wrapMessageLines,
+                                mentionColorArgb = state.mentionColorArgb,
+                                renderAssets = messageRenderAssets,
+                                frankerFaceZBadges = ffzBadgeListsByUser[message.userId]
+                                    ?: ImmutableBadgeAssetList.Empty,
+                                onOpenUser = openUserFromRow,
+                                onOpenEmote = openEmoteFromRow,
+                                ownUserId = currentUserId,
+                                highlighted = highlightedMessageId == message.id,
+                                decoration = messageDecorations[message.id] ?: MessageDecoration(),
+                                onNavigateToMessage = navigateToMessage,
+                                onOpenReplyThread = openReplyThreadFromRow,
+                                onRetry = retryMessageFromRow,
+                                onOpenActions = openActionsFromRow,
+                                onReply = replyFromRow,
+                            )
+                        }
                         repeatPresentation.summariesByAnchorId[message.id]?.let { summary ->
                             ChatRepeatCountBadge(
                                 summary = summary,
@@ -1258,11 +1294,16 @@ internal fun ChannelChatContent(
                     key = { held -> "automod:${held.messageId}" },
                     contentType = { "automod-held" },
                 ) { held ->
-                    AutoModInlineReviewCard(
-                        message = held,
-                        onApprove = { onAutoModDecision(held.messageId, true) },
-                        onDeny = { onAutoModDecision(held.messageId, false) },
-                    )
+                    AutoModSwipeRow(
+                        enabled = canModerateChannel && canWrite,
+                        onDecision = { onAutoModDecision(held.messageId, it) },
+                    ) {
+                        AutoModInlineReviewCard(
+                            message = held,
+                            onApprove = { onAutoModDecision(held.messageId, true) },
+                            onDeny = { onAutoModDecision(held.messageId, false) },
+                        )
+                    }
                 }
             }
 
@@ -1389,14 +1430,17 @@ internal fun ChannelChatContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicTextField(
-                        value = input,
+                        value = if (editValue.text == input) editValue else TextFieldValue(input, TextRange(input.length)),
                         onValueChange = { value ->
-                            onDraftChange(value.take(500))
+                            editValue = value
+                            if (value.text == input) return@BasicTextField
+                            onDraftChange(value.text.take(500))
                             historyIndex = -1
                             autocompleteIndex = 0
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .focusRequester(composerFocus)
                             .onFocusChanged { focusState ->
                                 if (focusState.isFocused) showEmotePicker = false
                             }
@@ -1504,13 +1548,16 @@ internal fun ChannelChatContent(
             }
         }
 
+        if (isReadActive && !showEmotePicker) {
+            PreloadPickerEmotes(remember(prepared) { prepared.searchIndex.byUsageKey.values.take(8) }, 46.dp)
+        }
         if (showEmotePicker) {
+            val pickerIndex = remember(prepared, state.recentEmoteKeys, state.favoriteEmoteKeys) {
+                EmotePickerIndex(prepared, state.recentEmoteKeys, state.favoriteEmoteKeys)
+            }
             TwitchStyleEmotePickerPanel(
-                channelId = channelId,
                 channelName = channel?.displayName ?: "Канал",
-                catalog = catalog,
-                recentEmoteKeys = state.recentEmoteKeys,
-                favoriteEmoteKeys = state.favoriteEmoteKeys,
+                index = pickerIndex,
                 onDismiss = { showEmotePicker = false },
                 onSelect = { asset ->
                     onDraftChange(insertEmoteAtEnd(input, asset.code))

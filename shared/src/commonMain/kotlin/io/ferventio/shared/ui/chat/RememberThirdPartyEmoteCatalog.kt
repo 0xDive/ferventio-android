@@ -1,5 +1,8 @@
 package io.ferventio.shared.ui.chat
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,9 +30,13 @@ internal fun rememberThirdPartyEmoteCatalog(
         catalog = if (normalizedChannelId.isEmpty()) {
             emptyMap()
         } else {
-            runCatching {
-                catalogRuntime.load(normalizedChannelId)
-            }.getOrDefault(emptyMap())
+            try {
+                withContext(Dispatchers.Default) { catalogRuntime.load(normalizedChannelId) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyMap()
+            }
         }
     }
 

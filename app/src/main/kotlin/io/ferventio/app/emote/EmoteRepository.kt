@@ -82,6 +82,7 @@ class EmoteRepository(
         channels: List<ChatChannel>,
         enabledProviders: Set<String>,
         includeTwitch: Boolean = true,
+        onFirstChannelReady: ((String, List<ThirdPartyEmoteAsset>) -> Unit)? = null,
     ): EmoteRepositorySnapshot = coroutineScope {
         if (channels.isEmpty()) return@coroutineScope EmoteRepositorySnapshot()
         if (includeTwitch) ensureTwitchContext(context)
@@ -104,14 +105,14 @@ class EmoteRepository(
                     .getOrDefault(EmoteProviderCatalog())
             }
         }
-        val globalCatalogs = globalDeferred.mapValues { (_, deferred) -> deferred.await() }
-        if (errors[TWITCH] == null) {
-            activeProviders.firstOrNull { it.id == TWITCH }?.let { twitchProvider ->
-                globalCatalogs[twitchProvider]?.let { catalog ->
-                    cacheTwitchSharedCatalog(context, catalog)
-                }
-            }
-        }
+        val activeProviderIds = activeProviders.map(EmoteProvider::id).distinct()
+        val pickerProviderOrder = PICKER_MERGE_ORDER.filter { it in activeProviderIds } +
+            activeProviderIds.filterNot { it in PICKER_MERGE_ORDER }.sorted()
+
+        fun pickerCatalog(lookup: (String) -> Map<String, ThirdPartyEmoteAsset>) =
+            buildMap {
+                pickerProviderOrder.forEach { putAll(lookup(it)) }
+            }.values.sortedWith(PICKER_COMPARATOR)
 
         val channelSemaphore = Semaphore(CHANNEL_REFRESH_CONCURRENCY)
         val channelResults = channels.map { channel ->
@@ -136,28 +137,49 @@ class EmoteRepository(
                     channel.id to providerCatalogs
                 }
             }
-        }.awaitAll().toMap()
-
-        val byProvider = activeProviders.associate { provider ->
-            provider.id to channels.associate { channel ->
-                val global = globalCatalogs[provider].orEmptyCatalog().emotes
-                val channelCatalog = channelResults[channel.id]?.get(provider.id).orEmptyCatalog().emotes
-                channel.id to (global + channelCatalog)
+        }
+        val globalCatalogs = globalDeferred.mapValues { (_, deferred) -> deferred.await() }
+        if (errors[TWITCH] == null) {
+            activeProviders.firstOrNull { it.id == TWITCH }?.let { twitchProvider ->
+                globalCatalogs[twitchProvider]?.let { catalog ->
+                    cacheTwitchSharedCatalog(context, catalog)
+                }
             }
         }
 
-        val activeProviderIds = activeProviders.map(EmoteProvider::id).distinct()
-        val pickerProviderOrder = PICKER_MERGE_ORDER.filter { it in activeProviderIds } +
-            activeProviderIds.filterNot { it in PICKER_MERGE_ORDER }.sorted()
-        val catalogByChannel = channels.associate { channel ->
-            val merged = buildMap<String, ThirdPartyEmoteAsset> {
-                // Known-provider precedence stays stable. Additional providers are appended
-                // deterministically so custom/test providers are not silently dropped.
-                pickerProviderOrder.forEach { providerId ->
-                    putAll(byProvider[providerId]?.get(channel.id).orEmpty())
-                }
+        fun merged(
+            provider: EmoteProvider,
+            catalogs: Map<String, EmoteProviderCatalog>?,
+        ): Map<String, ThirdPartyEmoteAsset> {
+            val global = globalCatalogs[provider].orEmptyCatalog().emotes
+            val local = catalogs?.get(provider.id).orEmptyCatalog().emotes
+            return when {
+                local.isEmpty() -> global
+                global.isEmpty() -> local
+                else -> global + local
             }
-            channel.id to merged.values.sortedWith(PICKER_COMPARATOR)
+        }
+
+        // Publish the active channel while other requests run. Reuse its maps and sorted list.
+        val firstId = channels.first().id
+        val firstProviders = if (onFirstChannelReady != null) {
+            val catalogs = channelResults.first().await().second
+            activeProviders.associate { it.id to merged(it, catalogs) }
+        } else null
+        val firstCatalog = firstProviders?.let { maps ->
+            pickerCatalog { maps[it].orEmpty() }.also { onFirstChannelReady?.invoke(firstId, it) }
+        }
+        val loadedChannels = channelResults.awaitAll().toMap()
+        val byProvider = activeProviders.associate { provider ->
+            provider.id to channels.associate { channel ->
+                val cached = if (channel.id == firstId) firstProviders?.get(provider.id) else null
+                channel.id to (cached ?: merged(provider, loadedChannels[channel.id]))
+            }
+        }
+
+        val catalogByChannel = channels.associate { channel ->
+            val cached = if (channel.id == firstId) firstCatalog else null
+            channel.id to (cached ?: pickerCatalog { id -> byProvider[id]?.get(channel.id).orEmpty() })
         }
 
         val sevenTvSetIdsByChannel = channels.associate { channel ->
@@ -165,7 +187,7 @@ class EmoteRepository(
                 ?.let(globalCatalogs::get)
                 ?.subscriptionIds
                 .orEmpty()
-            val channelIds = channelResults[channel.id]?.get(SEVEN_TV)?.subscriptionIds.orEmpty()
+            val channelIds = loadedChannels[channel.id]?.get(SEVEN_TV)?.subscriptionIds.orEmpty()
             channel.id to (globalIds + channelIds)
         }
 
@@ -363,7 +385,7 @@ class EmoteRepository(
         private val PICKER_COMPARATOR =
             compareByDescending<ThirdPartyEmoteAsset> { it.scope == EmoteScope.CHANNEL }
                 .thenBy { PROVIDER_SORT_ORDER[it.provider] ?: Int.MAX_VALUE }
-                .thenBy { it.code.lowercase() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.code }
     }
 }
 

@@ -1,5 +1,7 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.settings.MODERATION_SWIPES_KEY
+import io.ferventio.shared.settings.ModerationSwipes
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
@@ -20,6 +22,14 @@ internal const val CONFIRM_MODERATION_ACTIONS_KEY = "confirm_moderation_actions_
 internal class QuickModerationPreferenceState internal constructor(
     private val preferences: SharedPreferences,
 ) {
+    var swipes by mutableStateOf(ModerationSwipes.decode(preferences.getString(MODERATION_SWIPES_KEY, null)))
+        private set
+
+    fun updateSwipes(value: ModerationSwipes) {
+        preferences.edit().putString(MODERATION_SWIPES_KEY, value.encode()).apply()
+        swipes = value
+    }
+
     private var mutableShowBan by mutableStateOf(preferences.getBoolean(QUICK_BAN_BUTTON_KEY, false))
     private var mutableShowDelete by mutableStateOf(preferences.getBoolean(QUICK_DELETE_BUTTON_KEY, false))
     private var mutableConfirmActions by mutableStateOf(
@@ -46,6 +56,7 @@ internal class QuickModerationPreferenceState internal constructor(
     }
 
     internal fun refresh() {
+        swipes = ModerationSwipes.decode(preferences.getString(MODERATION_SWIPES_KEY, null))
         mutableShowBan = preferences.getBoolean(QUICK_BAN_BUTTON_KEY, false)
         mutableShowDelete = preferences.getBoolean(QUICK_DELETE_BUTTON_KEY, false)
         mutableConfirmActions = preferences.getBoolean(CONFIRM_MODERATION_ACTIONS_KEY, true)
@@ -62,6 +73,7 @@ internal fun rememberQuickModerationPreferenceState(): QuickModerationPreference
     DisposableEffect(preferences, state) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (
+                key == MODERATION_SWIPES_KEY ||
                 key == QUICK_BAN_BUTTON_KEY ||
                 key == QUICK_DELETE_BUTTON_KEY ||
                 key == CONFIRM_MODERATION_ACTIONS_KEY

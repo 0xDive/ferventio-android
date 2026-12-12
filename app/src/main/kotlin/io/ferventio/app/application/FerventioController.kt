@@ -1,5 +1,7 @@
 package io.ferventio.app.application
 
+import io.ferventio.shared.chat.collectAutoModExpiry
+import kotlinx.coroutines.flow.map
 import io.ferventio.app.network.FerventioServerUrlPolicy
 
 import io.ferventio.app.domain.*
@@ -111,7 +113,6 @@ class FerventioController(
     private var accessLeaseFallbackActive: Boolean = false
     private var eventSubClient: TwitchEventSubClient? = null
     private var eventSubJob: Job? = null
-    private var lastAutoModExpirySweepAtMillis: Long = 0L
     private val eventSubMaintenanceRuntime = TwitchEventSubTransportMaintenanceRuntime()
     @Volatile
     private var activeEventSubSessionId: String? = null
@@ -218,6 +219,11 @@ class FerventioController(
     }
 
     init {
+        scope.launch {
+            state.map { it.moderation.autoModQueue }.collectAutoModExpiry { cutoff ->
+                sweepStaleAutoModQueue(cutoff)
+            }
+        }
         settingsStore.setSyncRelevantChangeListener {
             if (!settingsApplyInProgress) scheduleSettingsSync()
         }
@@ -1023,14 +1029,15 @@ class FerventioController(
 
 
 
-    fun recordEmoteUsage(asset: ThirdPartyEmoteAsset) {
-        val key = asset.usageKey
-        if (key.isBlank()) return
+    fun recordEmoteUsage(assets: List<ThirdPartyEmoteAsset>) {
+        if (assets.isEmpty()) return
+        val previous = mutableState.value.recentEmoteKeys
         val updated = prependLegacyBoundedAllowDuplicates(
-            source = mutableState.value.recentEmoteKeys,
-            value = key,
+            source = previous,
+            values = assets.map { it.usageKey },
             maxSize = MAX_RECENT_EMOTE_USES,
         )
+        if (updated == previous) return
         settingsStore.recentEmoteKeys = updated
         mutableState.update { state -> state.copy(recentEmoteKeys = updated) }
     }
@@ -2742,10 +2749,10 @@ class FerventioController(
         settingsSyncJob = scope.launch { performSettingsSync(forceUpload = true) }
     }
 
-    fun loadSettingsSyncHistory() {
-        val credential = backendCredential ?: tokenStore.load() ?: return
-        if (mutableState.value.session == null) return
-        scope.launch {
+    fun loadSettingsSyncHistory(): Job? {
+        val credential = backendCredential ?: tokenStore.load() ?: return null
+        if (mutableState.value.session == null) return null
+        return scope.launch {
             runCatching {
                 backend.getSettingsHistory(
                     serverUrl = credential.serverUrl,
@@ -3380,7 +3387,9 @@ class FerventioController(
         val current = mutableState.value
         val session = current.session ?: return showError("Нет Twitch-сессии")
         val accessToken = credentials?.accessToken ?: return showError("Нет OAuth-токена")
-        val held = current.moderation.autoModQueue.firstOrNull { it.messageId == messageId }
+        val held = current.moderation.autoModQueue.firstOrNull {
+            it.messageId == messageId && it.status == AutoModMessageStatus.HELD
+        }
             ?: return showError("Сообщение AutoMod уже обработано")
         if (held.channelId !in current.moderatedChannelIds) return showError("Нет прав модератора")
         scope.launch {
@@ -5477,12 +5486,14 @@ class FerventioController(
                 twitchUserId = session.userId,
             )
             val currentCatalog = mutableState.value.emoteCatalogByChannel[channel.id].orEmpty()
-            emoteRepository.refreshTwitchChannel(
-                context = providerContext,
-                channel = channel,
-                currentCatalog = currentCatalog,
-                force = force,
-            ).onSuccess { catalog ->
+            withContext(Dispatchers.Default) {
+                emoteRepository.refreshTwitchChannel(
+                    context = providerContext,
+                    channel = channel,
+                    currentCatalog = currentCatalog,
+                    force = force,
+                )
+            }.onSuccess { catalog ->
                 if (generation != twitchEmoteGeneration.get()) return@onSuccess
                 mutableState.update { state ->
                     if (state.channels.none { it.id == channel.id } ||
@@ -5554,11 +5565,24 @@ class FerventioController(
                 if (!settingsStore.showBadges) emptyMap()
                 else runCatching { api.getFrankerFaceZBadgesByUserId() }.getOrDefault(emptyMap())
             }
-            val repositoryDeferred = async {
+            val repositoryDeferred = async(Dispatchers.Default) {
+                val selected = mutableState.value.selectedChannelId
                 emoteRepository.refresh(
                     context = providerContext,
-                    channels = channels,
+                    channels = channels.sortedByDescending { it.id == selected },
                     enabledProviders = enabledProviders,
+                    onFirstChannelReady = { channelId, catalog ->
+                        // The picker can open before badges and the remaining channels finish.
+                        ensureActive()
+                        mutableState.update { state ->
+                            if (state.session?.userId != session.userId ||
+                                state.selectedChannelId != channelId ||
+                                !state.emoteCatalogByChannel[channelId].isNullOrEmpty()
+                            ) state else state.copy(
+                                emoteCatalogByChannel = state.emoteCatalogByChannel + (channelId to catalog),
+                            )
+                        }
+                    },
                 )
             }
             val perChannelDeferred = async {
@@ -6232,12 +6256,7 @@ class FerventioController(
         }
     }
 
-    private fun sweepStaleAutoModQueue(
-        nowMillis: Long = System.currentTimeMillis(),
-    ) {
-        if (nowMillis - lastAutoModExpirySweepAtMillis < AUTOMOD_EXPIRY_SWEEP_INTERVAL_MILLIS) return
-        lastAutoModExpirySweepAtMillis = nowMillis
-        val cutoff = nowMillis - AUTOMOD_STALE_HOLD_GRACE_MILLIS
+    private fun sweepStaleAutoModQueue(cutoff: Long) {
         mutableState.update { state ->
             val queue = state.moderation.autoModQueue
             if (
@@ -6305,11 +6324,11 @@ class FerventioController(
     }
 
     private fun handleChatEvent(event: ChatEvent) {
-        sweepStaleAutoModQueue()
         when (event) {
             is ChatEvent.Message -> appendMessage(event.message)
             is ChatEvent.AutoModHeld -> {
-                val message = event.message
+                val message = event.message.takeIf { it.heldAtMillis > 0L }
+                    ?: event.message.copy(heldAt = Instant.now().toString())
                 if (message.channelId !in mutableState.value.moderatedChannelIds) return
                 mutableState.update { state ->
                     val updated = (listOf(message) + state.moderation.autoModQueue
@@ -7256,8 +7275,6 @@ class FerventioController(
         const val SETTINGS_SYNC_DEBOUNCE_MILLIS = 1_500L
         const val MAX_USER_CARD_TIMEOUT_PRESETS = 10
         const val MAX_AUTOMOD_QUEUE_ITEMS = 200
-        const val AUTOMOD_EXPIRY_SWEEP_INTERVAL_MILLIS = 30_000L
-        const val AUTOMOD_STALE_HOLD_GRACE_MILLIS = 24 * 60 * 60 * 1_000L
         const val MAX_MODERATION_HISTORY_ITEMS = 300
         const val MAX_OBSERVED_CHATTERS = 1_000
         const val OBSERVED_CHATTERS_NOTICE =

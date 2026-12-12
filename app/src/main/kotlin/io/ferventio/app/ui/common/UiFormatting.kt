@@ -267,7 +267,7 @@ internal fun connectionLabel(status: ConnectionStatus): String = when (status) {
 
 @Composable
 internal fun connectionColor(status: ConnectionStatus): Color = when (status) {
-    ConnectionStatus.CONNECTED -> Color(0xFF7CDBA3)
+    ConnectionStatus.CONNECTED -> MaterialTheme.colorScheme.primary
     ConnectionStatus.CONNECTING,
     ConnectionStatus.WAITING_WELCOME,
     ConnectionStatus.CREATING_SUBSCRIPTIONS,

@@ -6,6 +6,7 @@ class IosLocalUiPreferencesStore(
     private val defaults: NSUserDefaults = NSUserDefaults.standardUserDefaults,
 ) : SharedLocalUiPreferencesStore {
     override fun load(): SharedLocalUiPreferences = SharedLocalUiPreferences(
+        moderationSwipes = ModerationSwipes.decode(defaults.stringForKey(MODERATION_SWIPES_KEY)),
         showQuickBan = defaults.boolForKey(QUICK_BAN_BUTTON_KEY),
         showQuickDelete = defaults.boolForKey(QUICK_DELETE_BUTTON_KEY),
         confirmModerationActions = defaults.objectForKey(CONFIRM_MODERATION_ACTIONS_KEY)
@@ -20,6 +21,7 @@ class IosLocalUiPreferencesStore(
     )
 
     override fun save(preferences: SharedLocalUiPreferences) {
+        defaults.setObject(preferences.moderationSwipes.encode(), forKey = MODERATION_SWIPES_KEY)
         defaults.setBool(preferences.showQuickBan, forKey = QUICK_BAN_BUTTON_KEY)
         defaults.setBool(preferences.showQuickDelete, forKey = QUICK_DELETE_BUTTON_KEY)
         defaults.setBool(

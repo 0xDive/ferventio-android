@@ -1,5 +1,6 @@
 package io.ferventio.shared.ui.moderation
 
+import io.ferventio.shared.settings.SwipeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -103,6 +104,7 @@ fun FerventioModeratedChatScreen(
     var selectedUserMessage by remember(channel.id) { mutableStateOf<ChatMessage?>(null) }
     var commandUserCardData by remember(channel.id) { mutableStateOf<UserCardData?>(null) }
     var commandError by remember(channel.id) { mutableStateOf<String?>(null) }
+    var mentionLogin by remember(channel.id) { mutableStateOf<String?>(null) }
     var replyTarget by remember(channel.id) { mutableStateOf<ChatMessage?>(null) }
     var messageActionsTarget by remember(channel.id) { mutableStateOf<ChatMessage?>(null) }
     var threadTarget by remember(channel.id) { mutableStateOf<ChatMessage?>(null) }
@@ -191,6 +193,7 @@ fun FerventioModeratedChatScreen(
     }
 
     fun decideAutoModMessage(messageId: String, approve: Boolean) {
+        if (runtime.chat.autoModHeldMessages(channel.id).none { it.messageId == messageId }) return
         val authentication = runtime.authentication.state.authentication
         if (authentication == null) {
             quickModerationError = authenticationRequiredText
@@ -215,30 +218,29 @@ fun FerventioModeratedChatScreen(
         }
     }
 
-    fun deleteMessage(message: ChatMessage) {
+    fun moderateMessage(message: ChatMessage, action: SwipeAction) {
         val authentication = runtime.authentication.state.authentication
         if (authentication == null) {
             quickModerationError = authenticationRequiredText
             return
         }
-        val availability = quickModerationAvailability(
-            message = message,
-            ownUserId = authentication.accessLease?.session?.userId,
-            canModerate = canModerateChannel,
-            preferences = runtime.localUiPreferences.preferences,
-        )
-        if (!availability.canDelete) return
+        val targets = moderationTargets(message, authentication.accessLease?.session?.userId, canModerateChannel)
+        if (message.channelId != channel.id) return
+        if (action == SwipeAction.Delete && !targets.canDelete) return
+        if (action != SwipeAction.Delete && !targets.canBan) return
         val messageId = message.serverMessageId
             ?.trim()
             ?.takeIf(String::isNotEmpty)
             ?: message.id
         scope.launch {
             try {
-                runtime.moderation.deleteChatMessage(
-                    authentication = authentication,
-                    broadcasterId = channel.id,
-                    messageId = messageId,
-                )
+                when (action) {
+                    SwipeAction.Delete -> runtime.moderation.deleteChatMessage(authentication, channel.id, messageId)
+                    SwipeAction.Ban -> runtime.moderation.banUser(authentication, channel.id, message.userId)
+                    is SwipeAction.Timeout -> runtime.moderation.timeoutUser(
+                        authentication, channel.id, message.userId, action.seconds,
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -461,35 +463,10 @@ fun FerventioModeratedChatScreen(
                     }
                 }
             },
-            onQuickBan = { message ->
-                val authentication = runtime.authentication.state.authentication
-                if (authentication == null) {
-                    quickModerationError = authenticationRequiredText
-                } else {
-                    val availability = quickModerationAvailability(
-                        message = message,
-                        ownUserId = authentication.accessLease?.session?.userId,
-                        canModerate = canModerateChannel,
-                        preferences = runtime.localUiPreferences.preferences,
-                    )
-                    if (availability.canBan) {
-                        scope.launch {
-                            try {
-                                runtime.moderation.banUser(
-                                    authentication = authentication,
-                                    broadcasterId = channel.id,
-                                    targetUserId = message.userId,
-                                )
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Throwable) {
-                                quickModerationError = error.message.orEmpty().ifBlank { "Twitch error" }
-                            }
-                        }
-                    }
-                }
-            },
-            onQuickDelete = ::deleteMessage,
+            onQuickBan = { moderateMessage(it, SwipeAction.Ban) },
+            onQuickDelete = { moderateMessage(it, SwipeAction.Delete) },
+            onSwipeAction = ::moderateMessage,
+            onMention = if (canWriteChat) { message -> mentionLogin = message.userLogin } else null,
             autoModHeldMessages = autoModHeldMessages,
             onAutoModDecision = if (canModerateChannel) {
                 { messageId, approve -> decideAutoModMessage(messageId, approve) }
@@ -516,6 +493,8 @@ fun FerventioModeratedChatScreen(
                 true
             },
             emotes = composerEmotes,
+            mentionLogin = mentionLogin,
+            onMentionConsumed = { mentionLogin = null },
         )
     }
 
@@ -578,7 +557,7 @@ fun FerventioModeratedChatScreen(
             },
             onDelete = {
                 messageActionsTarget = null
-                deleteMessage(target)
+                moderateMessage(target, SwipeAction.Delete)
             },
             onPin = {
                 messageActionsTarget = null

@@ -19,6 +19,7 @@ data class SharedLocalUiPreferences(
     val confirmModerationActions: Boolean = true,
     val draftsByChannel: Map<String, String> = emptyMap(),
     val sentMessageHistoryByChannel: Map<String, List<String>> = emptyMap(),
+    val moderationSwipes: ModerationSwipes = ModerationSwipes(),
 ) {
     fun normalized(): SharedLocalUiPreferences = copy(
         draftsByChannel = normalizeDrafts(draftsByChannel),

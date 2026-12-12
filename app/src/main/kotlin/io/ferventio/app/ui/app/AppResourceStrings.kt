@@ -16,6 +16,8 @@ import java.util.Locale
 internal class AppResourceStrings internal constructor(
     private val context: Context,
 ) {
+    val configuration: Configuration get() = context.resources.configuration
+
     fun string(
         @StringRes resourceId: Int,
         vararg formatArgs: Any,

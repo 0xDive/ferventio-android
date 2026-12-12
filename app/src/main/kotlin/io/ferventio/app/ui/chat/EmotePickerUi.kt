@@ -1,5 +1,9 @@
 package io.ferventio.app.ui
 
+import io.ferventio.app.domain.ComposerEmoteVisuals
+import io.ferventio.shared.ui.chat.pickerImageUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -62,15 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import io.ferventio.app.domain.EmoteCatalogRanking
-import io.ferventio.app.domain.EmoteCatalogSearchIndex
 import io.ferventio.app.domain.EmoteScope
-import io.ferventio.app.domain.EmoteUsageRanking
 import io.ferventio.app.domain.ThirdPartyEmoteAsset
 import io.ferventio.app.domain.usageKey
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-private enum class EmotePickerFilter(
+internal enum class EmotePickerFilter(
     val providerId: String? = null,
     val shortLabel: String,
     val contentDescriptionSource: String,
@@ -85,41 +87,43 @@ private enum class EmotePickerFilter(
     SEVEN_TV(providerId = "7tv", shortLabel = "7", contentDescriptionSource = "7TV"),
 }
 
-private data class EmotePickerSection(
+internal data class EmotePickerSection(
     val id: String,
     val title: String,
     val assets: List<ThirdPartyEmoteAsset>,
 )
 
-private data class ProviderScopeKey(
+internal data class ProviderScopeKey(
     val provider: String,
     val scope: EmoteScope,
 )
 
-private data class EmotePickerIndex(
-    val catalog: List<ThirdPartyEmoteAsset>,
-    val searchIndex: EmoteCatalogSearchIndex,
-    val usageRanking: EmoteUsageRanking,
-    val frequent: List<ThirdPartyEmoteAsset>,
-    val recent: List<ThirdPartyEmoteAsset>,
-    val favorites: List<ThirdPartyEmoteAsset>,
-    val grouped: Map<ProviderScopeKey, List<ThirdPartyEmoteAsset>>,
+internal class EmotePickerIndex(
+    val catalog: EmotePickerCatalog,
+    private val recentKeys: List<String>,
+    val favoriteKeys: Set<String>,
 ) {
+    private val usageRanking = EmoteCatalogRanking.buildUsageRanking(recentKeys)
+    private val used = recentKeys.distinct().mapNotNull(catalog.searchIndex.byUsageKey::get)
+    private val frequent = EmoteCatalogRanking.frequent(used, recentKeys, MAX_FREQUENT_EMOTES)
+    private val recent = used.take(MAX_RECENT_EMOTES)
+    private val favorites = favoriteKeys.mapNotNull(catalog.searchIndex.byUsageKey::get)
+        .sortedWith(
+            compareBy<ThirdPartyEmoteAsset> { if (it.scope == EmoteScope.CHANNEL) 0 else 1 }
+                .thenBy { it.code.lowercase() },
+        )
+
     fun sections(
         filter: EmotePickerFilter,
         query: String,
-        recentEmoteKeys: List<String>,
-        favoriteEmoteKeys: Set<String>,
-        channelId: String,
-        channelName: String,
     ): List<EmotePickerSection> {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isNotEmpty()) {
             val matches = EmoteCatalogRanking.search(
                 query = normalizedQuery,
-                index = searchIndex,
-                recentEmoteKeys = recentEmoteKeys,
-                favoriteEmoteKeys = favoriteEmoteKeys,
+                index = catalog.searchIndex,
+                recentEmoteKeys = recentKeys,
+                favoriteEmoteKeys = favoriteKeys,
                 limit = MAX_SEARCH_RESULTS,
                 providerId = filter.providerId,
                 usageRanking = usageRanking,
@@ -143,11 +147,11 @@ private data class EmotePickerIndex(
                 add(EmotePickerSection("frequent", "Часто используемые", frequent))
             }
             if ("twitch" in providers) {
-                addAll(twitchSections(channelId = channelId, channelName = channelName))
+                addAll(catalog.twitchSections)
             }
             listOf(EmoteScope.CHANNEL, EmoteScope.GLOBAL).forEach { scope ->
                 providers.filterNot { it == "twitch" }.forEach { provider ->
-                    val assets = grouped[ProviderScopeKey(provider, scope)].orEmpty()
+                    val assets = catalog.grouped[ProviderScopeKey(provider, scope)].orEmpty()
                     if (assets.isNotEmpty()) {
                         add(
                             EmotePickerSection(
@@ -162,20 +166,24 @@ private data class EmotePickerIndex(
             }
         }
     }
+}
 
-    private fun twitchSections(
-        channelId: String,
-        channelName: String,
-    ): List<EmotePickerSection> {
-        val twitchAssets = catalog.filter { it.provider == "twitch" }
-        if (twitchAssets.isEmpty()) return emptyList()
+// The repository already orders the catalog by scope, provider and code.
+// Build these lookups once per catalog, independently of message and usage updates.
+internal class EmotePickerCatalog(
+    assets: List<ThirdPartyEmoteAsset>,
+    channelId: String,
+    channelName: String,
+) {
+    val searchIndex = EmoteCatalogRanking.buildSearchIndex(assets)
+    val composerIndex = ComposerEmoteVisuals.buildIndex(assets)
+    val byProviderAndId = assets.associateBy { it.provider to it.id }
+    val grouped = searchIndex.byUsageKey.values.groupBy { ProviderScopeKey(it.provider, it.scope) }
+    val twitchSections = buildTwitchSections(channelId, channelName)
 
-        val global = twitchAssets
-            .filter { it.scope == EmoteScope.GLOBAL }
-            .distinctBy { it.usageKey }
-            .sortedBy { it.code.lowercase() }
-        val byOwner = twitchAssets
-            .filter { it.scope == EmoteScope.CHANNEL }
+    private fun buildTwitchSections(channelId: String, channelName: String): List<EmotePickerSection> {
+        val global = grouped[ProviderScopeKey("twitch", EmoteScope.GLOBAL)].orEmpty()
+        val byOwner = grouped[ProviderScopeKey("twitch", EmoteScope.CHANNEL)].orEmpty()
             .groupBy { it.ownerId ?: it.channelId ?: it.ownerName.orEmpty() }
             .filterKeys { it.isNotBlank() }
 
@@ -185,8 +193,7 @@ private data class EmotePickerIndex(
                     EmotePickerSection(
                         id = "twitch-owner-$channelId",
                         title = "Twitch · $channelName",
-                        assets = current.distinctBy { it.usageKey }
-                            .sortedBy { it.code.lowercase() },
+                        assets = current,
                     ),
                 )
             }
@@ -199,8 +206,7 @@ private data class EmotePickerIndex(
                     EmotePickerSection(
                         id = "twitch-owner-$ownerId",
                         title = "Twitch · $ownerName",
-                        assets = assets.distinctBy { it.usageKey }
-                            .sortedBy { it.code.lowercase() },
+                        assets = assets,
                     )
                 }
                 .sortedBy { it.title.lowercase() }
@@ -214,33 +220,6 @@ private data class EmotePickerIndex(
                     ),
                 )
             }
-        }
-    }
-
-    companion object {
-        fun build(
-            catalog: List<ThirdPartyEmoteAsset>,
-            recentEmoteKeys: List<String>,
-            favoriteEmoteKeys: Set<String>,
-        ): EmotePickerIndex {
-            val unique = catalog.asSequence().distinctBy { it.usageKey }.toList()
-            val grouped = unique.groupBy { ProviderScopeKey(it.provider, it.scope) }
-                .mapValues { (_, assets) -> assets.sortedBy { it.code.lowercase() } }
-            return EmotePickerIndex(
-                catalog = unique,
-                searchIndex = EmoteCatalogRanking.buildSearchIndex(unique),
-                usageRanking = EmoteCatalogRanking.buildUsageRanking(recentEmoteKeys),
-                frequent = EmoteCatalogRanking.frequent(unique, recentEmoteKeys, MAX_FREQUENT_EMOTES),
-                recent = EmoteCatalogRanking.recent(unique, recentEmoteKeys, MAX_RECENT_EMOTES),
-                favorites = unique.asSequence()
-                    .filter { it.usageKey in favoriteEmoteKeys }
-                    .sortedWith(
-                        compareBy<ThirdPartyEmoteAsset> { if (it.scope == EmoteScope.CHANNEL) 0 else 1 }
-                            .thenBy { it.code.lowercase() },
-                    )
-                    .toList(),
-                grouped = grouped,
-            )
         }
     }
 }
@@ -303,7 +282,7 @@ internal fun InlineEmoteAutocomplete(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
-                            model = asset.bestImageUrl(),
+                            model = asset.pickerImageUrl(),
                             contentDescription = asset.code,
                             modifier = Modifier.size(48.dp),
                             contentScale = ContentScale.Fit,
@@ -328,7 +307,7 @@ internal fun InlineEmoteAutocomplete(
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         AsyncImage(
-                            model = asset.bestImageUrl(),
+                            model = asset.pickerImageUrl(),
                             contentDescription = asset.code,
                             modifier = Modifier.size(42.dp),
                             contentScale = ContentScale.Fit,
@@ -340,14 +319,24 @@ internal fun InlineEmoteAutocomplete(
     }
 }
 
+@Composable
+internal fun rememberEmotePickerCatalog(
+    channelId: String,
+    channelName: String,
+    assets: List<ThirdPartyEmoteAsset>,
+): EmotePickerCatalog {
+    var catalog by remember(channelId) { mutableStateOf(EmotePickerCatalog(emptyList(), channelId, channelName)) }
+    LaunchedEffect(channelId, channelName, assets) {
+        catalog = withContext(Dispatchers.Default) { EmotePickerCatalog(assets, channelId, channelName) }
+    }
+    return catalog
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TwitchStyleEmotePickerPanel(
-    channelId: String,
     channelName: String,
-    catalog: List<ThirdPartyEmoteAsset>,
-    recentEmoteKeys: List<String>,
-    favoriteEmoteKeys: Set<String>,
+    index: EmotePickerIndex,
     onDismiss: () -> Unit,
     onSelect: (ThirdPartyEmoteAsset) -> Unit,
     onOpenInfo: (ThirdPartyEmoteAsset) -> Unit,
@@ -363,11 +352,8 @@ internal fun TwitchStyleEmotePickerPanel(
     )
     val coroutineScope = rememberCoroutineScope()
     val selectedFilter = filters.getOrElse(pagerState.currentPage) { EmotePickerFilter.ALL }
-    val index = remember(catalog, recentEmoteKeys, favoriteEmoteKeys) {
-        EmotePickerIndex.build(catalog, recentEmoteKeys, favoriteEmoteKeys)
-    }
     val highlighted = remember(highlightedKey, index.catalog) {
-        highlightedKey?.let { key -> index.catalog.firstOrNull { it.usageKey == key } }
+        highlightedKey?.let(index.catalog.searchIndex.byUsageKey::get)
     }
     val stopHorizontalOverscroll = remember {
         object : NestedScrollConnection {
@@ -457,7 +443,7 @@ internal fun TwitchStyleEmotePickerPanel(
                 highlighted?.let { asset ->
                     IconButton(onClick = { onToggleFavorite(asset) }) {
                         Icon(
-                            if (asset.usageKey in favoriteEmoteKeys) Icons.Default.Star else Icons.Default.StarBorder,
+                            if (asset.usageKey in index.favoriteKeys) Icons.Default.Star else Icons.Default.StarBorder,
                             contentDescription = localizedString("Избранное"),
                         )
                     }
@@ -499,23 +485,14 @@ internal fun TwitchStyleEmotePickerPanel(
                 key = { page -> filters[page].name },
             ) { page ->
                 val filter = filters[page]
-                val sections = remember(
-                    index,
-                    filter,
-                    query,
-                    recentEmoteKeys,
-                    favoriteEmoteKeys,
-                    channelId,
-                    channelName,
-                ) {
-                    index.sections(
-                        filter = filter,
-                        query = query,
-                        recentEmoteKeys = recentEmoteKeys,
-                        favoriteEmoteKeys = favoriteEmoteKeys,
-                        channelId = channelId,
-                        channelName = channelName,
-                    )
+                val sections = if (query.isBlank()) {
+                    remember(index, filter) { index.sections(filter, "") }
+                } else {
+                    var results by remember(index, filter) { mutableStateOf(emptyList<EmotePickerSection>()) }
+                    LaunchedEffect(index, filter, query) {
+                        results = withContext(Dispatchers.Default) { index.sections(filter, query) }
+                    }
+                    results
                 }
                 EmotePickerGridPage(
                     sections = sections,
@@ -711,7 +688,7 @@ private fun EmoteGridItem(
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
-            model = asset.bestImageUrl(),
+            model = asset.pickerImageUrl(),
             contentDescription = asset.code,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
@@ -725,12 +702,6 @@ private fun List<ThirdPartyEmoteAsset>.toSingleSection(
 ): List<EmotePickerSection> = takeIf { it.isNotEmpty() }
     ?.let { listOf(EmotePickerSection(id, title, this)) }
     .orEmpty()
-
-private fun ThirdPartyEmoteAsset.bestImageUrl(): String = when {
-    imageUrl2x.isNotBlank() -> imageUrl2x
-    imageUrl1x.isNotBlank() -> imageUrl1x
-    else -> imageUrl3x
-}
 
 private fun ThirdPartyEmoteAsset.providerDisplayName(): String = providerDisplayName(provider)
 

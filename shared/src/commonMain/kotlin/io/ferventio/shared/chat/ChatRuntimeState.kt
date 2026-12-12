@@ -251,6 +251,13 @@ class ChatRuntimeStateHolder(
     }
 
     fun applyAutoMod(message: AutoModHeldMessage) {
+        val timed = if (message.status == AutoModMessageStatus.HELD && message.heldAtMillis <= 0L) {
+            message.copy(heldAt = kotlin.time.Clock.System.now().toString())
+        } else message
+        upsertAutoMod(timed)
+    }
+
+    private fun upsertAutoMod(message: AutoModHeldMessage) {
         require(message.channelId.isNotBlank()) { "AutoMod channel id must not be blank" }
         require(message.messageId.isNotBlank()) { "AutoMod message id must not be blank" }
         val existingIndex = autoModQueue.indexOfFirst { it.messageId == message.messageId }

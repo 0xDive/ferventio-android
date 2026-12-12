@@ -18,6 +18,7 @@ class AndroidSharedLocalUiPreferencesStore(
     )
 
     override fun load(): SharedLocalUiPreferences = SharedLocalUiPreferences(
+        moderationSwipes = ModerationSwipes.decode(preferences.getString(MODERATION_SWIPES_KEY, null)),
         showQuickBan = preferences.getBoolean(QUICK_BAN_BUTTON_KEY, false),
         showQuickDelete = preferences.getBoolean(QUICK_DELETE_BUTTON_KEY, false),
         confirmModerationActions = preferences.getBoolean(CONFIRM_MODERATION_ACTIONS_KEY, true),
@@ -31,6 +32,7 @@ class AndroidSharedLocalUiPreferencesStore(
 
     override fun save(preferences: SharedLocalUiPreferences) {
         this.preferences.edit()
+            .putString(MODERATION_SWIPES_KEY, preferences.moderationSwipes.encode())
             .putBoolean(QUICK_BAN_BUTTON_KEY, preferences.showQuickBan)
             .putBoolean(QUICK_DELETE_BUTTON_KEY, preferences.showQuickDelete)
             .putBoolean(CONFIRM_MODERATION_ACTIONS_KEY, preferences.confirmModerationActions)

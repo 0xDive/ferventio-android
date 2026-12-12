@@ -490,6 +490,15 @@ internal fun LayeredEmoteImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
+    if (urls.size == 1) {
+        AsyncImage(
+            model = urls.first(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+        )
+        return
+    }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         urls.forEachIndexed { index, url ->
             AsyncImage(

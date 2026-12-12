@@ -340,6 +340,8 @@ internal fun MessageRow(
     showQuickDeleteButton: Boolean = false,
     canModerate: Boolean = false,
     quickModerationStrings: QuickModerationUiStrings? = null,
+    onMention: ((ChatMessage) -> Unit)? = null,
+    confirmQuickActions: Boolean = true,
     onQuickBan: (ChatMessage) -> Unit = {},
     onQuickDelete: (ChatMessage) -> Unit = {},
     showDeletedMessageContent: Boolean,
@@ -364,7 +366,6 @@ internal fun MessageRow(
 ) {
     val uriHandler = LocalUriHandler.current
     val openUserProfileByLogin = LocalOpenUserProfileByLogin.current
-    val moderationPreferences = rememberQuickModerationPreferenceState()
     val badgeAssets = renderAssets.badgeAssets
     val cheermoteAssets = renderAssets.cheermoteAssets
     val emoteCatalogByProviderAndId = renderAssets.emoteCatalogByProviderAndId
@@ -687,10 +688,10 @@ internal fun MessageRow(
                     banLabel = quickModerationStrings.banButton,
                     deleteLabel = quickModerationStrings.deleteButton,
                     onBan = if (canQuickBan) {
-                        { if (moderationPreferences.confirmActions) pendingQuickAction = "ban" else onQuickBan(message) }
+                        { if (confirmQuickActions) pendingQuickAction = "ban" else onQuickBan(message) }
                     } else null,
                     onDelete = if (canQuickDelete) {
-                        { if (moderationPreferences.confirmActions) pendingQuickAction = "delete" else onQuickDelete(message) }
+                        { if (confirmQuickActions) pendingQuickAction = "delete" else onQuickDelete(message) }
                     } else null,
                 )
             }
@@ -702,6 +703,7 @@ internal fun MessageRow(
                         message.id,
                         canReply,
                         line.text.text,
+                        onMention,
                         line.identityRanges,
                         line.emoteRanges,
                         line.linkRanges,
@@ -721,7 +723,12 @@ internal fun MessageRow(
                             onLongPress = { position ->
                                 val offset = textLayoutResult.value?.getOffsetForPosition(position) ?: -1
                                 val emote = line.emoteRanges.firstOrNull { offset in it.range }?.info
-                                if (emote != null) onOpenEmote(emote) else onOpenActions(message)
+                                when {
+                                    emote != null -> onOpenEmote(emote)
+                                    onMention != null && message.userLogin.isNotBlank() &&
+                                        offset in (line.identityRanges.lastOrNull() ?: IntRange.EMPTY) -> onMention(message)
+                                    else -> onOpenActions(message)
+                                }
                             },
                         )
                     },
@@ -841,6 +848,15 @@ internal fun buildRenderedEmoteGroups(
         catalogByProviderAndId = emoteCatalogByProviderAndId,
     ) ?: return@mapNotNull null
 
+    if (group.overlayFragmentIndices.isEmpty() && !base.zeroWidth) {
+        return@mapNotNull RenderedEmoteGroup(
+            baseIndex = group.baseFragmentIndex,
+            fragmentIndices = listOf(group.baseFragmentIndex),
+            urls = base.urls,
+            info = base,
+            effects = group.effects,
+        )
+    }
     val resolvedOverlays = group.overlayFragmentIndices.mapNotNull { overlayIndex ->
         val overlayFragment = fragments.getOrNull(overlayIndex) ?: return@mapNotNull null
         resolveFragmentEmote(

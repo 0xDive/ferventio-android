@@ -14,4 +14,20 @@
     <string name="quick_moderation_failed">Ошибка модерации: %1$s</string>
     <string name="quick_moderation_auth_required">Авторизация Twitch недоступна.</string>
     <string name="quick_moderation_ok">ОК</string>
+    <string name="swipe_enabled">Модерация свайпом</string>
+    <string name="swipe_help">Слегка задержите палец на сообщении и тяните вбок. Тяните дальше, чтобы сменить действие, или вернитесь к началу для отмены. Сразу смахните для смены чата.</string>
+    <string name="swipe_automod">На карточке AutoMod смахните вправо, чтобы разрешить, влево — чтобы отклонить.</string>
+    <string name="swipe_left">Влево</string>
+    <string name="swipe_right">Вправо</string>
+    <string name="swipe_off">Выключено</string>
+    <string name="swipe_seconds">Мут · %1$d с</string>
+    <string name="swipe_duration">Секунды</string>
+    <string name="swipe_add">Добавить мут</string>
+    <string name="swipe_steps">Мут от 1 до 1 209 600 секунд. Чем дальше тянете, тем ниже выбранный шаг. Пустой список отключает направление.</string>
+    <string name="swipe_up">Переместить выше</string>
+    <string name="swipe_down">Переместить ниже</string>
+    <string name="swipe_remove">Убрать шаг</string>
+    <string name="swipe_duplicate">Шаги не должны повторяться.</string>
+    <string name="swipe_save">Сохранить</string>
+    <string name="swipe_reset">Сбросить</string>
 </resources>

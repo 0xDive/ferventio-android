@@ -1,5 +1,8 @@
 package io.ferventio.shared.ui.chat
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,12 +35,19 @@ internal fun rememberTwitchUserEmoteCatalog(
         emotes = if (authentication == null || !hasScope) {
             emptyList()
         } else {
-            runCatching {
-                client.load(
-                    authentication = authentication,
-                    broadcasterId = broadcasterId,
-                )
-            }.getOrDefault(emptyList())
+            try {
+                withContext(Dispatchers.Default) {
+                    client.load(
+                        authentication = authentication,
+                        broadcasterId = broadcasterId,
+                        onFirstPage = { page -> withContext(Dispatchers.Main) { emotes = page } },
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emotes
+            }
         }
     }
     return emotes

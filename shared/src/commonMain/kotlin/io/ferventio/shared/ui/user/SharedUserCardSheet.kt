@@ -375,7 +375,7 @@ internal fun SharedUserCardSheet(
     }
 }
 
-internal fun appendUserMentionDraft(
+fun appendUserMentionDraft(
     currentDraft: String,
     userLogin: String,
 ): String {
@@ -387,7 +387,7 @@ internal fun appendUserMentionDraft(
         append('@')
         append(login)
         append(' ')
-    }
+    }.takeIf { it.length <= io.ferventio.shared.settings.MAX_COMPOSER_DRAFT_LENGTH } ?: currentDraft
 }
 
 internal fun userCardRecentMessagesForDisplay(

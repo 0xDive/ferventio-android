@@ -628,8 +628,9 @@ private fun SettingsBackupPage(
         historyState.status == SharedSettingsRevisionHistoryStatus.RESTORING
     var pendingRestoreRevision by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(actions.revisionHistoryAvailable) {
-        if (actions.revisionHistoryAvailable) {
+    var historyExpanded by remember(historyState) { mutableStateOf(false) }
+    LaunchedEffect(actions.revisionHistoryAvailable, historyExpanded) {
+        if (actions.revisionHistoryAvailable && historyExpanded) {
             actions.onRefreshRevisionHistory?.invoke()
         }
     }
@@ -709,7 +710,17 @@ private fun SettingsBackupPage(
 
     if (actions.revisionHistoryAvailable) {
         HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
-        SettingsSectionTitle(stringResource(Res.string.settings_revision_history_title))
+        OutlinedButton(
+            onClick = { historyExpanded = !historyExpanded },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(
+                stringResource(if (historyExpanded) Res.string.settings_close else Res.string.settings_revision_history_title),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        if (!historyExpanded) return
         Text(
             text = stringResource(Res.string.settings_revision_history_description),
             style = MaterialTheme.typography.bodySmall,
@@ -777,7 +788,7 @@ private fun SettingsBackupPage(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            historyState.entries.forEach { entry ->
+            RevisionPages(historyState.entries) { entry ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
@@ -819,7 +830,7 @@ private fun SettingsBackupPage(
                             }
                             TextButton(
                                 onClick = { pendingRestoreRevision = entry.revision },
-                                enabled = !backupBusy && !historyBusy,
+                                enabled = !backupBusy && !historyBusy && entry.revision != syncRevision,
                             ) {
                                 Text(stringResource(Res.string.settings_revision_history_restore))
                             }

@@ -1,5 +1,7 @@
 package io.ferventio.shared.ui.chat
 
+import coil3.compose.AsyncImage
+import io.ferventio.shared.settings.SwipeAction
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -124,6 +126,8 @@ fun FerventioChatTimeline(
     modifier: Modifier = Modifier,
     canModerate: Boolean = false,
     onAuthorClick: ((ChatMessage) -> Unit)? = null,
+    onMention: ((ChatMessage) -> Unit)? = null,
+    onSwipeAction: ((ChatMessage, SwipeAction) -> Unit)? = null,
     onReplyRequest: ((ChatMessage) -> Unit)? = null,
     onMessageLongPress: ((ChatMessage) -> Unit)? = null,
     onRetryMessage: ((ChatMessage) -> Unit)? = null,
@@ -139,7 +143,14 @@ fun FerventioChatTimeline(
     val chat = runtime.chat
     val attention = runtime.attention
     val preferences = runtime.settings.preferences
-    val localUiPreferences = runtime.localUiPreferences.preferences
+    val localUiPreferences by remember(runtime.localUiPreferences) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            runtime.localUiPreferences.preferences.copy(
+                draftsByChannel = emptyMap(),
+                sentMessageHistoryByChannel = emptyMap(),
+            )
+        }
+    }
     val ownUserId = runtime.authentication.state.authentication?.accessLease?.session?.userId
     val messageRules = runtime.messageRules
     val savedFilters = runtime.savedFilters.filters
@@ -397,39 +408,54 @@ fun FerventioChatTimeline(
                         items = messages,
                         key = ChatMessage::id,
                     ) { message ->
-                        ChatMessageRow(
+                        ModerationSwipeRow(
                             message = message,
-                            preferences = preferences,
-                            localUiPreferences = localUiPreferences,
                             ownUserId = ownUserId,
-                            canModerate = canModerate,
-                            repeatSummary = collapsePlan.summaryFor(message.id),
-                            decoration = decorations[message.id] ?: MessageDecoration(),
-                            thirdPartyEmotes = thirdPartyEmotes,
-                            cheermoteAssets = cheermoteAssets,
-                            onAuthorClick = onAuthorClick,
-                            onReplyRequest = onReplyRequest,
-                            onMessageLongPress = onMessageLongPress,
-                            onOpenThread = onOpenThread,
-                            onRetryMessage = onRetryMessage,
-                            onQuickBan = onQuickBan,
-                            onQuickDelete = onQuickDelete,
-                        )
+                            canModerate = canModerate && onSwipeAction != null,
+                            swipes = localUiPreferences.moderationSwipes,
+                            confirm = localUiPreferences.confirmModerationActions,
+                            onAction = { onSwipeAction?.invoke(message, it) },
+                        ) {
+                            ChatMessageRow(
+                                message = message,
+                                preferences = preferences,
+                                localUiPreferences = localUiPreferences,
+                                ownUserId = ownUserId,
+                                canModerate = canModerate,
+                                repeatSummary = collapsePlan.summaryFor(message.id),
+                                decoration = decorations[message.id] ?: MessageDecoration(),
+                                thirdPartyEmotes = thirdPartyEmotes,
+                                cheermoteAssets = cheermoteAssets,
+                                onAuthorClick = onAuthorClick,
+                                onMention = onMention,
+                                onReplyRequest = onReplyRequest,
+                                onMessageLongPress = onMessageLongPress,
+                                onOpenThread = onOpenThread,
+                                onRetryMessage = onRetryMessage,
+                                onQuickBan = onQuickBan,
+                                onQuickDelete = onQuickDelete,
+                            )
+                        }
                     }
                     items(
                         items = heldAutoModMessages,
                         key = { message -> "automod:${message.messageId}" },
                     ) { message ->
-                        SharedAutoModReviewCard(
-                            message = message,
+                        AutoModSwipeRow(
                             enabled = onAutoModDecision != null,
-                            onApprove = {
-                                onAutoModDecision?.invoke(message.messageId, true)
-                            },
-                            onDeny = {
-                                onAutoModDecision?.invoke(message.messageId, false)
-                            },
-                        )
+                            onDecision = { onAutoModDecision?.invoke(message.messageId, it) },
+                        ) {
+                            SharedAutoModReviewCard(
+                                message = message,
+                                enabled = onAutoModDecision != null,
+                                onApprove = {
+                                    onAutoModDecision?.invoke(message.messageId, true)
+                                },
+                                onDeny = {
+                                    onAutoModDecision?.invoke(message.messageId, false)
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -697,6 +723,7 @@ private fun ChatMessageRow(
     thirdPartyEmotes: Map<String, ThirdPartyEmoteAsset>,
     cheermoteAssets: Map<String, List<CheermoteAsset>>,
     onAuthorClick: ((ChatMessage) -> Unit)?,
+    onMention: ((ChatMessage) -> Unit)?,
     onReplyRequest: ((ChatMessage) -> Unit)?,
     onMessageLongPress: ((ChatMessage) -> Unit)?,
     onOpenThread: ((ChatMessage) -> Unit)?,
@@ -1017,10 +1044,14 @@ private fun ChatMessageRow(
                 modifier = Modifier
                     .weight(1f)
                     .padding(top = if (presentation.reply == null) rowVerticalPadding else 0.dp, bottom = rowVerticalPadding)
-                    .pointerInput(text, onAuthorClick, onReplyRequest, onMessageLongPress, canReply) {
+                    .pointerInput(text, onAuthorClick, onMention, onReplyRequest, onMessageLongPress, canReply) {
                         detectTapGestures(
-                            onLongPress = {
+                            onLongPress = { position ->
+                                val offset = textLayoutResult?.getOffsetForPosition(position)
+                                val onName = offset != null &&
+                                    text.getStringAnnotations(AUTHOR_ANNOTATION_TAG, offset, offset).isNotEmpty()
                                 when {
+                                    onName && onMention != null && message.userLogin.isNotBlank() -> onMention(message)
                                     onMessageLongPress != null -> onMessageLongPress(message)
                                     canReply -> onReplyRequest(message)
                                 }
@@ -1149,6 +1180,16 @@ private fun SharedInlineEmoteStack(
     animationsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (overlays.isEmpty() && base.bttvModifiers.isEmpty()) {
+        SharedInlineEmote(
+            imageUrl = requireNotNull(base.imageUrl),
+            code = base.text,
+            animatedAsset = base.animatedAsset,
+            animationsEnabled = animationsEnabled,
+            modifier = modifier,
+        )
+        return
+    }
     val baseVisualState = BttvEmoteVisualState(base.bttvModifiers)
     val baseAnimatedEffects = if (animationsEnabled) {
         rememberBttvAnimatedEffects(baseVisualState)
@@ -1212,24 +1253,18 @@ private fun SharedInlineEmote(
         }
         return
     }
-    val painter = rememberAsyncImagePainter(model = imageUrl)
-    val state by painter.state.collectAsState()
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        if (state is AsyncImagePainter.State.Success) {
-            Image(
-                painter = painter,
-                contentDescription = code,
-                contentScale = ContentScale.Fit,
-                colorFilter = animatedEffects.colorFilter,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (showFallback) {
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    var failed by remember(imageUrl) { mutableStateOf(false) }
+    if (failed && showFallback) {
+        Text("•", modifier = modifier, style = MaterialTheme.typography.labelSmall)
+    } else {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = code,
+            contentScale = ContentScale.Fit,
+            colorFilter = animatedEffects.colorFilter,
+            modifier = modifier,
+            onError = { failed = true },
+        )
     }
 }
 

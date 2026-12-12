@@ -28,6 +28,7 @@ internal class TwitchUserEmoteCatalogClient(
     suspend fun load(
         authentication: StoredAuthentication,
         broadcasterId: String? = null,
+        onFirstPage: suspend (List<ThirdPartyEmoteAsset>) -> Unit = {},
     ): List<ThirdPartyEmoteAsset> {
         AuthenticationPersistenceValidation.requireValid(
             authentication.backendCredential,
@@ -101,9 +102,11 @@ internal class TwitchUserEmoteCatalogClient(
                     channelId = ownerId,
                 )
             }
+            val firstPage = cursor == null
             cursor = (root["pagination"] as? JsonObject)
                 ?.string("cursor")
                 ?.takeIf(String::isNotEmpty)
+            if (firstPage && cursor != null) onFirstPage(result.values.toList())
         } while (cursor != null)
 
         return result.values.toList()

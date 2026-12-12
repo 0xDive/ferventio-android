@@ -1,5 +1,8 @@
 package io.ferventio.shared.runtime
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import io.ferventio.shared.chat.collectAutoModExpiry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -110,6 +113,12 @@ fun ProvideFerventioRuntimeState(
     runtimeState: FerventioRuntimeState,
     content: @Composable () -> Unit,
 ) {
+    // Keep the hold deadline active even while the EventSub connection is down.
+    LaunchedEffect(runtimeState.chat) {
+        snapshotFlow { runtimeState.chat.autoModQueue }.collectAutoModExpiry { cutoff ->
+            runtimeState.chat.expireStaleAutoModHolds(cutoff)
+        }
+    }
     CompositionLocalProvider(
         LocalFerventioRuntimeState provides runtimeState,
         content = content,
