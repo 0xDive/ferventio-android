@@ -73,7 +73,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [shared, debug, release]
+        include:
+          - { suite: shared }
+          - { suite: debug, flavor: Foss }
+          - { suite: debug, flavor: Play }
+          - { suite: release, flavor: Foss }
+          - { suite: release, flavor: Play }
+    env:
+      FLAVOR: ${{ matrix.flavor }}
     steps:
       - uses: actions/checkout@v7
 
@@ -104,31 +111,32 @@ jobs:
             :core:domain:testAndroidHostTest :shared:testAndroidHostTest \
             :core:database:testDebugUnitTest :core:database:lintDebug --stacktrace
 
-      - name: Test, lint and assemble both debug flavors
+      - name: Test, lint and assemble debug APK
         if: matrix.suite == 'debug'
         run: |
-          ./gradlew :app:testFossDebugUnitTest :app:testPlayDebugUnitTest \
-            :app:lintFossDebug :app:lintPlayDebug :app:assembleFossDebug :app:assemblePlayDebug --stacktrace
+          ./gradlew ":app:test${FLAVOR}DebugUnitTest" ":app:lint${FLAVOR}Debug" \
+            ":app:assemble${FLAVOR}Debug" --stacktrace
           # The full suite includes the persistence tests. Require real test results.
           python3 - <<'PYTHON'
+          import os
           import xml.etree.ElementTree as ET
-          for flavor in ("Foss", "Play"):
-              for test in ("data.AuthSessionPayloadCodecTest", "application.InstallationRecoveryTest"):
-                  path = f"app/build/test-results/test{flavor}DebugUnitTest/TEST-io.ferventio.app.{test}.xml"
-                  suite = ET.parse(path).getroot()
-                  assert int(suite.get("tests")) > 0 and int(suite.get("skipped")) == 0, path
+          flavor = os.environ["FLAVOR"]
+          for test in ("data.AuthSessionPayloadCodecTest", "application.InstallationRecoveryTest"):
+              path = f"app/build/test-results/test{flavor}DebugUnitTest/TEST-io.ferventio.app.{test}.xml"
+              suite = ET.parse(path).getroot()
+              assert int(suite.get("tests")) > 0 and int(suite.get("skipped")) == 0, path
           PYTHON
 
       - name: Android unsigned Release package guard
         if: matrix.suite == 'release'
         run: |
-          ./gradlew \
-            :app:lintFossRelease \
-            :app:lintPlayRelease \
-            :app:verifyFossNoGooglePushDependencies \
-            :app:verifyPlayCrashReportingDependency \
-            :app:assembleFossRelease \
-            :app:bundlePlayRelease \
+          set -euo pipefail
+          case "$FLAVOR" in
+            Foss) tasks=(:app:verifyFossNoGooglePushDependencies :app:assembleFossRelease) ;;
+            Play) tasks=(:app:verifyPlayCrashReportingDependency :app:bundlePlayRelease) ;;
+            *) exit 1 ;;
+          esac
+          ./gradlew ":app:lint${FLAVOR}Release" "${tasks[@]}" \
             -PFERVENTIO_PRIVACY_OPERATOR_NAME="Ferventio CI" \
             -PFERVENTIO_PRIVACY_CONTACT="privacy@example.com" \
             -PFERVENTIO_PRIVACY_POLICY_URL="https://example.com/privacy" \
@@ -140,19 +148,21 @@ jobs:
             --no-configuration-cache \
             --stacktrace
 
-          FOSS_APK="$(find app/build/outputs/apk/foss/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
-          PLAY_AAB="app/build/outputs/bundle/playRelease/app-play-release.aab"
-
-          test -n "$FOSS_APK"
-          test -s "$FOSS_APK"
-          test -s "$PLAY_AAB"
-          unzip -tqq "$FOSS_APK"
-          unzip -tqq "$PLAY_AAB"
-          unzip -Z1 "$PLAY_AAB" > "$RUNNER_TEMP/entries"
-          grep -Fx 'BundleConfig.pb' "$RUNNER_TEMP/entries"
-          grep -Fx 'base/manifest/AndroidManifest.xml' "$RUNNER_TEMP/entries"
-
-          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$FOSS_APK" >/dev/null 2>&1; then
-            echo "PR Release APK unexpectedly contains a production-capable signature." >&2
-            exit 1
+          if [[ "$FLAVOR" == Foss ]]; then
+            apk=app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+            test -s "$apk"
+            unzip -tqq "$apk"
+            signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+            test -x "$signer"
+            if "$signer" verify "$apk" >/dev/null 2>&1; then
+              echo "Unexpected signature on the CI APK" >&2
+              exit 1
+            fi
+          else
+            aab=app/build/outputs/bundle/playRelease/app-play-release.aab
+            test -s "$aab"
+            unzip -tqq "$aab"
+            unzip -Z1 "$aab" > "$RUNNER_TEMP/entries"
+            grep -Fx 'BundleConfig.pb' "$RUNNER_TEMP/entries"
+            grep -Fx 'base/manifest/AndroidManifest.xml' "$RUNNER_TEMP/entries"
           fi

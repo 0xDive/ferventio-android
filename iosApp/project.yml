@@ -28,11 +28,13 @@ targets:
               exit 1
               ;;
           esac
-          ./gradlew \
-            ":shared:link${CONFIGURATION}Framework${KOTLIN_FRAMEWORK_TARGET}" \
-            :shared:syncComposeResourcesForIos \
-            --no-configuration-cache \
-            --stacktrace
+          # A PR can reuse an exact framework from main. Always refresh the
+          # resources and let Xcode compile, link and package the application.
+          set -- :shared:syncComposeResourcesForIos
+          if [ "${FERVENTIO_CACHED_FRAMEWORK:-NO}" != YES ]; then
+            set -- ":shared:link${CONFIGURATION}Framework${KOTLIN_FRAMEWORK_TARGET}" "$@"
+          fi
+          ./gradlew "$@" --no-configuration-cache --stacktrace
         basedOnDependencyAnalysis: false
     info:
       path: Generated/Info.plist

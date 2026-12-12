@@ -177,6 +177,8 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Install Android SDK packages
         run: |
@@ -187,6 +189,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          cache-read-only: true
 
       - name: Verify Gradle Wrapper
         run: |
@@ -331,61 +335,18 @@ jobs:
 
           echo "Crashlytics mapping ID generated."
 
-      - name: Repository checks
+      # The exact-SHA gates above cover repository checks, metadata and
+      # tests. Run configuration-sensitive checks with production values.
+      - name: Validate production configuration and build signed APKs
         run: |
           set -euo pipefail
-
-          python3 \
-            scripts/security/check-repository-secrets.py \
-            --root .
-
-          python3 \
-            scripts/security/test-check-repository-secrets.py
-
-          python3 \
-            scripts/architecture/check-module-boundaries.py \
-            --root .
-
-          python3 \
-            scripts/architecture/check-kmp-boundaries.py \
-            --root .
-
-          python3 \
-            scripts/localization/check_ui_localization.py
-
           ./gradlew \
-            -p build-logic \
-            clean \
-            check \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Release validation
-        run: |
-          set -euo pipefail
-
-          ./gradlew \
-            :core:domain:compileCommonMainKotlinMetadata \
-            :shared:compileCommonMainKotlinMetadata \
-            :core:domain:testAndroidHostTest \
-            :shared:testAndroidHostTest \
-            :core:database:testDebugUnitTest \
-            :app:testFossDebugUnitTest \
-            :app:testPlayDebugUnitTest \
             :app:lintFossRelease \
             :app:lintPlayRelease \
             :app:verifyFossNoGooglePushDependencies \
             :app:verifyPlayCrashReportingDependency \
             :app:verifyPlayCrashReportingConfiguration \
             :app:verifyPrivacyPolicyConfiguration \
-            --no-configuration-cache \
-            --stacktrace
-
-      - name: Build FOSS and Play release APKs
-        run: |
-          set -euo pipefail
-
-          ./gradlew \
             :app:assembleFossRelease \
             :app:assemblePlayRelease \
             --no-configuration-cache \
@@ -445,8 +406,8 @@ jobs:
             exit 1
           fi
 
-          FOSS_BADGING="$("$AAPT" dump badging "$FOSS_SOURCE" | head -n 1)"
-          PLAY_BADGING="$("$AAPT" dump badging "$PLAY_SOURCE" | head -n 1)"
+          FOSS_BADGING="$("$AAPT" dump badging "$FOSS_SOURCE" | sed -n '1p')"
+          PLAY_BADGING="$("$AAPT" dump badging "$PLAY_SOURCE" | sed -n '1p')"
 
           [[ "$FOSS_BADGING" == *"name='io.ferventio.app'"* ]]
           [[ "$FOSS_BADGING" == *"versionName='${VERSION}-foss'"* ]]

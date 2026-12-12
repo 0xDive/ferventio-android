@@ -62,19 +62,44 @@ jobs:
           cd "$GITHUB_WORKSPACE/iosApp"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
-      # The Xcode build phase compiles core:domain, links the shared framework
-      # and synchronizes resources in a single Gradle invocation per target.
+      # Only main populates this cache. Shared changes, SDK updates and
+      # toolchain changes all require a new framework. Never use a partial key.
+      - name: Identify Kotlin framework inputs
+        id: inputs
+        run: |
+          set -euo pipefail
+          variant=$(echo "$CONFIG" | tr '[:upper:]' '[:lower:]')
+          echo "path=shared/build/bin/$TARGET/${variant}Framework/FerventioShared.framework" >> "$GITHUB_OUTPUT"
+          digest=$(
+            {
+              git ls-files -s -- shared core/domain build-logic gradle gradlew gradle.properties \
+                settings.gradle.kts build.gradle.kts iosApp/project.yml .github/workflows/ios-kmp.yml
+              xcodebuild -version
+              xcrun --sdk "$SDK" --show-sdk-build-version
+              java -version 2>&1
+              uname -m
+            } | shasum -a 256 | cut -d' ' -f1
+          )
+          echo "key=apple-framework-v1-$TARGET-$CONFIG-$digest" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v5
+        id: framework
+        with:
+          path: ${{ steps.inputs.outputs.path }}
+          key: ${{ steps.inputs.outputs.key }}
+          lookup-only: ${{ github.event_name != 'pull_request' }}
+
       - name: Build unsigned application and Kotlin framework
         run: |
           xcodebuild -project iosApp/Ferventio.xcodeproj -scheme Ferventio \
             -configuration "$CONFIG" -sdk "$SDK" -destination "generic/platform=$DESTINATION" \
             -derivedDataPath build/ios-derived ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            FERVENTIO_CACHED_FRAMEWORK=${{ github.event_name == 'pull_request' && steps.framework.outputs.cache-hit == 'true' && 'YES' || 'NO' }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 
       - name: Verify architecture, exported API and localized resources
         run: |
-          variant=$(echo "$CONFIG" | tr '[:upper:]' '[:lower:]')
-          framework="shared/build/bin/$TARGET/${variant}Framework/FerventioShared.framework"
+          framework="${{ steps.inputs.outputs.path }}"
           grep -R "MainViewController" "$framework/Headers"
           xcrun lipo "$framework/FerventioShared" -verify_arch arm64
           app="build/ios-derived/Build/Products/$CONFIG-$SDK/Ferventio.app"
@@ -94,3 +119,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - uses: actions/cache/save@v5
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.framework.outputs.cache-hit != 'true'
+        with:
+          path: ${{ steps.inputs.outputs.path }}
+          key: ${{ steps.inputs.outputs.key }}

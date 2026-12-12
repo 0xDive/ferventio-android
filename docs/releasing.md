@@ -1,5 +1,11 @@
 # Releasing
 
+## GitHub mobile previews
+
+After Android CI and iOS KMP CI pass on the same current main commit, push a `mobile-v<VERSION>` tag on that commit. The preview workflow checks both runs before signing Play and FOSS APKs. It downloads the unsigned iPhone IPA from that exact main push and publishes all three packages with SHA-256 checksums as a GitHub prerelease. The iOS artifact is retained for seven days. If it expires, rerun the original push workflow before tagging.
+
+The preview does not qualify as physical-device evidence. Production Android releases still require the signed-device checks below. An unsigned IPA requires signing before installation.
+
 ## Versioning
 
 Public Android releases use semantic versions and annotated tags:
@@ -103,7 +109,7 @@ Then run the common/shared compilation, KMP host tests and Android release valid
   --stacktrace
 ```
 
-The manually dispatched Android Release workflow runs these checks again before signed package creation and publication. Its Gradle Wrapper checksum is intentionally kept in sync with pull-request CI so the publication path cannot silently use a different wrapper artifact.
+The Android Release workflow uses CI results from the exact release commit for source checks, compilation and tests. It runs release lint, configuration and dependency checks with production settings when it builds signed APKs. Its Gradle Wrapper checksum is intentionally kept in sync with pull-request CI so the publication path cannot silently use a different wrapper artifact.
 
 Before it accepts physical-smoke evidence, the workflow also queries GitHub Actions and requires successful push runs of both `ci.yml` (Android CI) and `ios-kmp.yml` (iOS KMP CI) for the exact release `GITHUB_SHA` on `main`. A queued, failed, cancelled, stale or different-SHA run is not sufficient; dispatch the release again only after both exact-SHA workflows are green.
 
