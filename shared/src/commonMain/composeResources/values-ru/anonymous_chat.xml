@@ -1,4 +1,8 @@
 <resources>
-    <string name="workspace_anonymous_no_channels_summary">Добавьте Twitch-канал через меню, чтобы читать чат без входа.</string>
+    <string name="workspace_anonymous_no_channels_summary">Читайте чат без аккаунта. Войдите через Twitch, чтобы писать сообщения и модерировать чат.</string>
     <string name="chat_read_only_sign_in_to_send">Режим только для чтения. Войдите через Twitch, чтобы отправлять сообщения.</string>
+    <string name="workspace_welcome">Откройте чат Twitch</string>
+    <string name="workspace_invalid_login">Введите логин или ссылку на канал Twitch</string>
+    <string name="auth_failed_retry">Не удалось войти. Попробуйте ещё раз.</string>
+    <string name="chat_guest_send">Войти через Twitch, чтобы писать</string>
 </resources>

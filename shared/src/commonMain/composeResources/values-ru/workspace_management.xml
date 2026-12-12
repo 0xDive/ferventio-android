@@ -1,7 +1,7 @@
 <resources>
     <string name="workspace_add_channel">Добавить канал</string>
-    <string name="workspace_add_channel_title">Добавить Twitch-канал</string>
-    <string name="workspace_channel_login">Логин канала</string>
+    <string name="workspace_add_channel_title">Добавить канал</string>
+    <string name="workspace_channel_login">Логин канала или ссылка</string>
     <string name="workspace_add">Добавить</string>
     <string name="workspace_cancel">Отмена</string>
     <string name="workspace_close_channels">Закрыть список каналов</string>

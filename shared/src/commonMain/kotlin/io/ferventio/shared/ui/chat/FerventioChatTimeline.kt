@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,10 +41,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -68,6 +74,7 @@ import io.ferventio.app.domain.ChatMessage
 import io.ferventio.app.domain.ChatNameStyle
 import io.ferventio.app.domain.ChatScrollPosition
 import io.ferventio.app.domain.ChatRepeatCollapseConfig
+import io.ferventio.app.domain.ChatRepeatCollapsePlan
 import io.ferventio.app.domain.ChatRepeatCollapser
 import io.ferventio.app.domain.ChatRepeatSummary
 import io.ferventio.app.domain.CheermoteAsset
@@ -81,6 +88,7 @@ import io.ferventio.shared.chat.ChatRuntimeStateHolder
 import io.ferventio.shared.generated.resources.Res
 import io.ferventio.shared.generated.resources.chat_jump_to_live
 import io.ferventio.shared.generated.resources.chat_message_deleted
+import io.ferventio.shared.generated.resources.chat_action_thread
 import io.ferventio.shared.generated.resources.chat_replying_to
 import io.ferventio.shared.generated.resources.chat_retry
 import io.ferventio.shared.generated.resources.chat_send_failed
@@ -124,6 +132,7 @@ fun FerventioChatTimeline(
     autoModHeldMessages: List<AutoModHeldMessage> = emptyList(),
     onAutoModDecision: ((String, Boolean) -> Unit)? = null,
     providedThirdPartyEmotes: Map<String, ThirdPartyEmoteAsset>? = null,
+    onOpenThread: ((ChatMessage) -> Unit)? = null,
 ) {
     val runtime = LocalFerventioRuntimeState.current
     val coroutineScope = rememberCoroutineScope()
@@ -132,37 +141,61 @@ fun FerventioChatTimeline(
     val preferences = runtime.settings.preferences
     val localUiPreferences = runtime.localUiPreferences.preferences
     val ownUserId = runtime.authentication.state.authentication?.accessLease?.session?.userId
-    val decorations = runtime.messageRules.decorationsByMessageId
+    val messageRules = runtime.messageRules
     val savedFilters = runtime.savedFilters.filters
     val canonicalMessages = chat.messages(channel.id)
+    val decorations by remember(messageRules, canonicalMessages) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            selectTimelineDecorations(
+                messages = canonicalMessages,
+                decorations = messageRules.decorationsByMessageId,
+            )
+        }
+    }
+    val workspaceFilter = remember(filterQuery, savedFilters) {
+        compileWorkspaceSplitMessageFilter(
+            filterQuery = filterQuery,
+            savedFilters = savedFilters,
+        )
+    }
     val sourceMessages = remember(
         canonicalMessages,
-        filterQuery,
-        savedFilters,
+        workspaceFilter,
         preferences.showSystemMessages,
+        canModerate,
         decorations,
     ) {
         filterWorkspaceSplitMessages(
             messages = canonicalMessages,
-            filterQuery = filterQuery,
-            savedFilters = savedFilters,
+            filter = workspaceFilter,
             decorations = decorations,
             showSystemMessages = preferences.showSystemMessages,
+            canModerate = canModerate,
         )
     }
     val collapsePlan = remember(sourceMessages, preferences.repeatCollapseEnabled) {
-        ChatRepeatCollapser.build(
-            messages = sourceMessages,
-            config = ChatRepeatCollapseConfig(enabled = preferences.repeatCollapseEnabled),
-        )
+        if (preferences.repeatCollapseEnabled) {
+            ChatRepeatCollapser.build(
+                messages = sourceMessages,
+                config = ChatRepeatCollapseConfig(enabled = true),
+            )
+        } else {
+            ChatRepeatCollapsePlan.Empty
+        }
     }
-    val messages = remember(sourceMessages, collapsePlan.visibleMessageIds) {
-        sourceMessages.filter { message -> message.id in collapsePlan.visibleMessageIds }
+    val messages = if (preferences.repeatCollapseEnabled) {
+        remember(sourceMessages, collapsePlan.visibleMessageIds) {
+            projectVisibleTimelineMessages(
+                messages = sourceMessages,
+                visibleMessageIds = collapsePlan.visibleMessageIds,
+            )
+        }
+    } else {
+        sourceMessages
     }
-    val heldAutoModMessages = remember(autoModHeldMessages) {
-        autoModHeldMessages
-            .filter { message -> message.status == AutoModMessageStatus.HELD }
-            .sortedWith(compareBy(AutoModHeldMessage::heldAtMillis, AutoModHeldMessage::messageId))
+    val heldAutoModMessages = remember(autoModHeldMessages, canModerate) {
+        if (!canModerate) return@remember emptyList()
+        normalizeHeldAutoModTimelineMessages(autoModHeldMessages)
     }
     val timelineItemCount = messages.size + heldAutoModMessages.size
     val lastTimelineIndex = (timelineItemCount - 1).coerceAtLeast(0)
@@ -377,6 +410,7 @@ fun FerventioChatTimeline(
                             onAuthorClick = onAuthorClick,
                             onReplyRequest = onReplyRequest,
                             onMessageLongPress = onMessageLongPress,
+                            onOpenThread = onOpenThread,
                             onRetryMessage = onRetryMessage,
                             onQuickBan = onQuickBan,
                             onQuickDelete = onQuickDelete,
@@ -430,6 +464,89 @@ fun FerventioChatTimeline(
             }
         }
     }
+}
+
+internal fun normalizeHeldAutoModTimelineMessages(
+    messages: List<AutoModHeldMessage>,
+): List<AutoModHeldMessage> {
+    if (messages.size < 2) {
+        return if (messages.firstOrNull()?.status == AutoModMessageStatus.HELD || messages.isEmpty()) {
+            messages
+        } else {
+            emptyList()
+        }
+    }
+    var previous: AutoModHeldMessage? = null
+    var requiresNormalization = false
+    messages.forEach { message ->
+        if (message.status != AutoModMessageStatus.HELD) {
+            requiresNormalization = true
+            return@forEach
+        }
+        val prior = previous
+        if (
+            prior != null &&
+            compareHeldAutoModTimelineMessages(prior, message) > 0
+        ) {
+            requiresNormalization = true
+        }
+        previous = message
+    }
+    if (!requiresNormalization) return messages
+    return messages
+        .asSequence()
+        .filter { it.status == AutoModMessageStatus.HELD }
+        .sortedWith(Comparator(::compareHeldAutoModTimelineMessages))
+        .toList()
+}
+
+private fun compareHeldAutoModTimelineMessages(
+    left: AutoModHeldMessage,
+    right: AutoModHeldMessage,
+): Int {
+    val heldAtComparison = left.heldAtMillis.compareTo(right.heldAtMillis)
+    return if (heldAtComparison != 0) {
+        heldAtComparison
+    } else {
+        left.messageId.compareTo(right.messageId)
+    }
+}
+
+internal fun projectVisibleTimelineMessages(
+    messages: List<ChatMessage>,
+    visibleMessageIds: Set<String>,
+): List<ChatMessage> {
+    var filtered: MutableList<ChatMessage>? = null
+    for (index in messages.indices) {
+        val message = messages[index]
+        if (message.id in visibleMessageIds) {
+            filtered?.add(message)
+        } else if (filtered == null) {
+            filtered = ArrayList<ChatMessage>(messages.size - 1).apply {
+                for (prefixIndex in 0 until index) {
+                    add(messages[prefixIndex])
+                }
+            }
+        }
+    }
+    return filtered ?: messages
+}
+
+internal fun selectTimelineDecorations(
+    messages: List<ChatMessage>,
+    decorations: Map<String, MessageDecoration>,
+): Map<String, MessageDecoration> {
+    if (messages.isEmpty() || decorations.isEmpty()) return emptyMap()
+    var selected: MutableMap<String, MessageDecoration>? = null
+    messages.forEach { message ->
+        decorations[message.id]?.let { decoration ->
+            val target = selected ?: LinkedHashMap<String, MessageDecoration>().also {
+                selected = it
+            }
+            target[message.id] = decoration
+        }
+    }
+    return selected ?: emptyMap()
 }
 
 private fun LazyListState.isTimelineAtLiveTail(empty: Boolean): Boolean {
@@ -582,6 +699,7 @@ private fun ChatMessageRow(
     onAuthorClick: ((ChatMessage) -> Unit)?,
     onReplyRequest: ((ChatMessage) -> Unit)?,
     onMessageLongPress: ((ChatMessage) -> Unit)?,
+    onOpenThread: ((ChatMessage) -> Unit)?,
     onRetryMessage: ((ChatMessage) -> Unit)?,
     onQuickBan: ((ChatMessage) -> Unit)?,
     onQuickDelete: ((ChatMessage) -> Unit)?,
@@ -608,26 +726,39 @@ private fun ChatMessageRow(
 
     val chat = LocalFerventioRuntimeState.current.chat
     val deletedPlaceholder = stringResource(Res.string.chat_message_deleted)
-    val presentation = projectChatMessage(
-        message = message,
-        deletedPlaceholder = deletedPlaceholder,
-        thirdPartyEmotes = thirdPartyEmotes,
-        cheermoteAssetsByPrefix = cheermoteAssets,
-        animatedMediaSupported = supportsAnimatedChatMedia && preferences.animateEmotes,
-        showDeletedMessageContent = preferences.showDeletedMessageContent,
-    )
-    val renderSegments = groupChatMessageSegments(presentation.segments)
+    val presentation = remember(
+        message,
+        deletedPlaceholder,
+        thirdPartyEmotes,
+        cheermoteAssets,
+        preferences.animateEmotes,
+        preferences.showDeletedMessageContent,
+    ) {
+        projectChatMessage(
+            message = message,
+            deletedPlaceholder = deletedPlaceholder,
+            thirdPartyEmotes = thirdPartyEmotes,
+            cheermoteAssetsByPrefix = cheermoteAssets,
+            animatedMediaSupported = preferences.animateEmotes,
+            showDeletedMessageContent = preferences.showDeletedMessageContent,
+        )
+    }
+    val renderSegments = remember(presentation.segments) {
+        groupChatMessageSegments(presentation.segments)
+    }
     val uriHandler = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val mentionColor = MaterialTheme.colorScheme.tertiary
     val metadataColor = MaterialTheme.colorScheme.onSurfaceVariant
     val bodyColor = MaterialTheme.colorScheme.onSurface
     val authorLabel = message.authorLabel(preferences.nameStyle)
-    val rowVerticalPadding = when (preferences.messageDensity) {
-        MessageDensity.COMPACT -> 2.dp
-        MessageDensity.NORMAL -> 5.dp
-        MessageDensity.RELAXED -> 8.dp
+    val background = MaterialTheme.colorScheme.background
+    val mentionColor = remember(preferences.mentionColorArgb, background) {
+        chatMentionColor(preferences.mentionColorArgb, background)
     }
+    val authorColor = remember(message.author.color, background, linkColor) {
+        readableAuthorColor(message.author.color, background, linkColor)
+    }
+    val rowVerticalPadding = chatRowPadding(preferences.messageDensity)
     val emoteScale = preferences.emoteScalePercent / 100f
     val badges = if (preferences.showBadges) presentation.badges else emptyList()
     val avatarImageUrl = message.author.profileImageUrl
@@ -647,7 +778,7 @@ private fun ChatMessageRow(
     )
     val canQuickBan = quickAvailability.canBan && onQuickBan != null
     val canQuickDelete = quickAvailability.canDelete && onQuickDelete != null
-    val showQuickActionStrip = preferences.showTimestamps && (canQuickBan || canQuickDelete)
+    val showQuickActionStrip = canQuickBan || canQuickDelete
     var textLayoutResult by remember(message.id) { mutableStateOf<TextLayoutResult?>(null) }
     val rowModifier = decoration.highlightColorArgb?.let { argb ->
         Modifier
@@ -660,219 +791,263 @@ private fun ChatMessageRow(
 
     Column(modifier = rowModifier) {
         presentation.reply?.let { reply ->
-            Column(
-                modifier = Modifier.padding(start = 12.dp, top = 4.dp, end = 12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.chat_replying_to, reply.authorLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = metadataColor,
-                )
-                reply.bodyPreview?.let { preview ->
-                    Text(
-                        text = preview,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = metadataColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        val text = buildAnnotatedString {
-            if (preferences.showTimestamps && !showQuickActionStrip) {
-                withStyle(SpanStyle(color = metadataColor)) {
-                    append("[")
-                    append(formatChatTimestamp(message.timestampMillis))
-                    append("] ")
-                }
-            }
-            if (avatarImageUrl != null) {
-                appendInlineContent(inlineAvatarId(), authorLabel)
-                append(" ")
-            }
-            if (message.isAction) append("* ")
-            badges.forEachIndexed { index, _ ->
-                appendInlineContent(inlineBadgeId(index), "◆")
-                append(" ")
-            }
-            val authorStart = length
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                append(authorLabel)
-            }
-            val authorEnd = length
-            if (authorEnd > authorStart) {
-                addStringAnnotation(
-                    tag = AUTHOR_ANNOTATION_TAG,
-                    annotation = message.id,
-                    start = authorStart,
-                    end = authorEnd,
-                )
-            }
-            append(if (message.isAction) " " else ": ")
-
-            withStyle(
-                SpanStyle(
-                    fontStyle = if (message.isAction || presentation.isDeleted) FontStyle.Italic
-                    else FontStyle.Normal,
-                ),
-            ) {
-                renderSegments.forEachIndexed { index, renderSegment ->
-                    val segment = renderSegment.base
-                    if (segment.imageUrl != null && segment.kind.isInlineEmote()) {
-                        appendInlineContent(inlineSegmentId(index), segment.text.ifBlank { "emote" })
-                        return@forEachIndexed
+            val attention = LocalFerventioRuntimeState.current.attention
+            val parent = message.reply
+            ChatReplyPreview(
+                author = stringResource(Res.string.chat_replying_to, "@${reply.authorLabel.removePrefix("@")}"),
+                body = reply.bodyPreview,
+                threadLabel = stringResource(Res.string.chat_action_thread),
+                onParent = {
+                    parent?.parentMessageId?.takeIf(String::isNotBlank)?.let { id ->
+                        attention.requestMessageNavigation(channelId = message.channelId, messageId = id)
                     }
-                    val start = length
-                    append(segment.text)
-                    val end = length
-                    if (end <= start) return@forEachIndexed
-                    when (segment.kind) {
-                        ChatMessageSegmentKind.LINK -> {
-                            addStyle(
-                                SpanStyle(
-                                    color = linkColor,
-                                    textDecoration = TextDecoration.Underline,
-                                ),
-                                start,
-                                end,
-                            )
-                            segment.url?.let { url ->
-                                addStringAnnotation(URL_ANNOTATION_TAG, url, start, end)
-                            }
-                        }
-                        ChatMessageSegmentKind.MENTION -> addStyle(
-                            SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold),
-                            start,
-                            end,
-                        )
-                        ChatMessageSegmentKind.TWITCH_EMOTE,
-                        ChatMessageSegmentKind.THIRD_PARTY_EMOTE,
-                        ChatMessageSegmentKind.GIF -> addStyle(
-                            SpanStyle(fontWeight = FontWeight.Medium),
-                            start,
-                            end,
-                        )
-                        ChatMessageSegmentKind.CHEERMOTE -> addStyle(
-                            SpanStyle(fontWeight = FontWeight.Bold),
-                            start,
-                            end,
-                        )
-                        ChatMessageSegmentKind.TEXT,
-                        ChatMessageSegmentKind.UNKNOWN -> Unit
-                    }
-                }
-            }
-        }
-
-        val inlineContent = buildMap<String, InlineTextContent> {
-            avatarImageUrl?.let { imageUrl ->
-                put(
-                    inlineAvatarId(),
-                    InlineTextContent(
-                        placeholder = Placeholder(
-                            width = 1.2.em,
-                            height = 1.2.em,
-                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                        ),
-                    ) {
-                        SharedAvatarIcon(
-                            imageUrl = imageUrl,
-                            label = authorLabel,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    },
-                )
-            }
-            badges.forEachIndexed { index, badge ->
-                put(
-                    inlineBadgeId(index),
-                    InlineTextContent(
-                        placeholder = Placeholder(
-                            width = 1.05.em,
-                            height = 1.05.em,
-                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                        ),
-                    ) {
-                        SharedBadgeIcon(
-                            badge = badge,
-                            asset = chat.badgeAsset(message.channelId, badge),
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    },
-                )
-            }
-            renderSegments.forEachIndexed { index, renderSegment ->
-                if (renderSegment.base.imageUrl == null) return@forEachIndexed
-                if (!renderSegment.base.kind.isInlineEmote()) return@forEachIndexed
-                val bttvVisualState = BttvEmoteVisualState(renderSegment.base.bttvModifiers)
-                put(
-                    inlineSegmentId(index),
-                    InlineTextContent(
-                        placeholder = Placeholder(
-                            width = (1.35f * emoteScale * bttvVisualState.widthMultiplier).em,
-                            height = (1.35f * emoteScale).em,
-                            placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                        ),
-                    ) {
-                        SharedInlineEmoteStack(
-                            base = renderSegment.base,
-                            overlays = renderSegment.overlays,
-                            animationsEnabled = preferences.animateEmotes,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    },
-                )
-            }
-        }
-
-        if (showQuickActionStrip) {
-            QuickModerationActionStrip(
-                message = message,
-                canBan = canQuickBan,
-                canDelete = canQuickDelete,
-                confirmActions = localUiPreferences.confirmModerationActions,
-                onBan = onQuickBan?.let { callback -> { callback(message) } },
-                onDelete = onQuickDelete?.let { callback -> { callback(message) } },
+                },
+                onThread = onOpenThread?.let { open -> { open(message) } },
+                modifier = Modifier.padding(horizontal = 12.dp).padding(top = rowVerticalPadding),
+                highlighted = ownUserId != null && parent?.parentUserId == ownUserId,
             )
         }
 
-        BasicText(
-            text = text,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = rowVerticalPadding)
-                .pointerInput(text, onAuthorClick, onReplyRequest, onMessageLongPress, canReply) {
-                    detectTapGestures(
-                        onLongPress = {
-                            when {
-                                onMessageLongPress != null -> onMessageLongPress(message)
-                                canReply -> onReplyRequest(message)
+        val timestampSize = MaterialTheme.typography.labelSmall.fontSize
+        val text = remember(
+            message.id,
+            message.timestampMillis,
+            message.isAction,
+            preferences.showTimestamps,
+            timestampSize,
+            authorColor,
+            metadataColor,
+            avatarImageUrl,
+            authorLabel,
+            badges,
+            presentation.isDeleted,
+            renderSegments,
+            linkColor,
+            mentionColor,
+        ) {
+            buildAnnotatedString {
+                if (preferences.showTimestamps) {
+                    withStyle(SpanStyle(color = metadataColor, fontSize = timestampSize)) {
+                        append(formatChatTimestamp(message.timestampMillis))
+                        append("  ")
+                    }
+                }
+                if (avatarImageUrl != null) {
+                    appendInlineContent(inlineAvatarId(), authorLabel)
+                    append(" ")
+                }
+                if (message.isAction) append("* ")
+                badges.forEachIndexed { index, _ ->
+                    appendInlineContent(inlineBadgeId(index), "◆")
+                    append(" ")
+                }
+                val authorStart = length
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = authorColor)) {
+                    append(authorLabel)
+                }
+                val authorEnd = length
+                if (authorEnd > authorStart) {
+                    addStringAnnotation(
+                        tag = AUTHOR_ANNOTATION_TAG,
+                        annotation = message.id,
+                        start = authorStart,
+                        end = authorEnd,
+                    )
+                }
+                append(if (message.isAction) " " else ": ")
+
+                withStyle(
+                    SpanStyle(
+                        fontStyle = if (message.isAction || presentation.isDeleted) FontStyle.Italic
+                        else FontStyle.Normal,
+                    ),
+                ) {
+                    renderSegments.forEachIndexed { index, renderSegment ->
+                        val segment = renderSegment.base
+                        if (segment.imageUrl != null && segment.kind.isInlineEmote()) {
+                            appendInlineContent(inlineSegmentId(index), segment.text.ifBlank { "emote" })
+                            return@forEachIndexed
+                        }
+                        val start = length
+                        if (segment.kind == ChatMessageSegmentKind.TEXT) {
+                            appendChatText(segment.text, mentionColor)
+                        } else {
+                            append(segment.text)
+                        }
+                        val end = length
+                        if (end <= start) return@forEachIndexed
+                        when (segment.kind) {
+                            ChatMessageSegmentKind.LINK -> {
+                                addStyle(
+                                    SpanStyle(
+                                        color = linkColor,
+                                        textDecoration = TextDecoration.Underline,
+                                    ),
+                                    start,
+                                    end,
+                                )
+                                segment.url?.let { url ->
+                                    addStringAnnotation(URL_ANNOTATION_TAG, url, start, end)
+                                }
                             }
-                        },
-                        onTap = { position ->
-                            val offset = textLayoutResult?.getOffsetForPosition(position)
-                                ?: return@detectTapGestures
-                            val link = text.getStringAnnotations(URL_ANNOTATION_TAG, offset, offset).firstOrNull()
-                            if (link != null) {
-                                runCatching { uriHandler.openUri(link.item) }
-                                return@detectTapGestures
-                            }
-                            if (onAuthorClick != null) {
-                                val author = text.getStringAnnotations(AUTHOR_ANNOTATION_TAG, offset, offset)
-                                    .firstOrNull()
-                                if (author != null) onAuthorClick(message)
-                            }
+                            ChatMessageSegmentKind.MENTION -> addStyle(
+                                SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold),
+                                start,
+                                end,
+                            )
+                            ChatMessageSegmentKind.TWITCH_EMOTE,
+                            ChatMessageSegmentKind.THIRD_PARTY_EMOTE,
+                            ChatMessageSegmentKind.GIF -> addStyle(
+                                SpanStyle(fontWeight = FontWeight.Medium),
+                                start,
+                                end,
+                            )
+                            ChatMessageSegmentKind.CHEERMOTE -> addStyle(
+                                SpanStyle(fontWeight = FontWeight.Bold),
+                                start,
+                                end,
+                            )
+                            ChatMessageSegmentKind.TEXT,
+                            ChatMessageSegmentKind.UNKNOWN -> Unit
+                        }
+                    }
+                }
+            }
+        }
+
+        val density = LocalDensity.current
+        val inlineContent = remember(
+            density,
+            chat,
+            avatarImageUrl,
+            authorLabel,
+            badges,
+            renderSegments,
+            emoteScale,
+            preferences.animateEmotes,
+            message.channelId,
+        ) {
+            buildMap<String, InlineTextContent> {
+                avatarImageUrl?.let { imageUrl ->
+                    put(
+                        inlineAvatarId(),
+                        InlineTextContent(
+                            placeholder = Placeholder(
+                                width = 1.2.em,
+                                height = 1.2.em,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                            ),
+                        ) {
+                            SharedAvatarIcon(
+                                imageUrl = imageUrl,
+                                label = authorLabel,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         },
                     )
-                },
-            style = MaterialTheme.typography.bodyMedium.copy(color = bodyColor),
-            inlineContent = inlineContent,
-            maxLines = if (preferences.wrapMessageLines) Int.MAX_VALUE else 1,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { textLayoutResult = it },
-        )
+                }
+                badges.forEachIndexed { index, badge ->
+                    put(
+                        inlineBadgeId(index),
+                        InlineTextContent(
+                            placeholder = Placeholder(
+                                width = 1.05.em,
+                                height = 1.05.em,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                            ),
+                        ) {
+                            SharedBadgeIcon(
+                                badge = badge,
+                                asset = chat.badgeAsset(message.channelId, badge),
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        },
+                    )
+                }
+                renderSegments.forEachIndexed { index, renderSegment ->
+                    if (renderSegment.base.imageUrl == null) return@forEachIndexed
+                    if (!renderSegment.base.kind.isInlineEmote()) return@forEachIndexed
+                    val isGif = renderSegment.base.kind == ChatMessageSegmentKind.GIF
+                    val bttvVisualState = BttvEmoteVisualState(renderSegment.base.bttvModifiers)
+                    put(
+                        inlineSegmentId(index),
+                        InlineTextContent(
+                            placeholder = Placeholder(
+                                width = if (isGif) with(density) { 144.dp.toSp() } else (1.35f * emoteScale * bttvVisualState.widthMultiplier).em,
+                                height = if (isGif) with(density) { 100.dp.toSp() } else (1.35f * emoteScale).em,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                            ),
+                        ) {
+                            if (isGif) {
+                                ChatGif(
+                                    url = renderSegment.base.imageUrl,
+                                    description = renderSegment.base.text,
+                                    animate = preferences.animateEmotes,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else SharedInlineEmoteStack(
+                                base = renderSegment.base,
+                                overlays = renderSegment.overlays,
+                                animationsEnabled = preferences.animateEmotes,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showQuickActionStrip) {
+                QuickModerationActionStrip(
+                    message = message,
+                    canBan = canQuickBan,
+                    canDelete = canQuickDelete,
+                    confirmActions = localUiPreferences.confirmModerationActions,
+                    onBan = onQuickBan?.let { callback -> { callback(message) } },
+                    onDelete = onQuickDelete?.let { callback -> { callback(message) } },
+                )
+            }
+
+            BasicText(
+                text = text,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = if (presentation.reply == null) rowVerticalPadding else 0.dp, bottom = rowVerticalPadding)
+                    .pointerInput(text, onAuthorClick, onReplyRequest, onMessageLongPress, canReply) {
+                        detectTapGestures(
+                            onLongPress = {
+                                when {
+                                    onMessageLongPress != null -> onMessageLongPress(message)
+                                    canReply -> onReplyRequest(message)
+                                }
+                            },
+                            onTap = { position ->
+                                val offset = textLayoutResult?.getOffsetForPosition(position)
+                                    ?: return@detectTapGestures
+                                val link = text.getStringAnnotations(URL_ANNOTATION_TAG, offset, offset).firstOrNull()
+                                if (link != null) {
+                                    runCatching { uriHandler.openUri(link.item) }
+                                    return@detectTapGestures
+                                }
+                                if (onAuthorClick != null) {
+                                    val author = text.getStringAnnotations(AUTHOR_ANNOTATION_TAG, offset, offset)
+                                        .firstOrNull()
+                                    if (author != null) onAuthorClick(message)
+                                }
+                            },
+                        )
+                    },
+                style = MaterialTheme.typography.bodyMedium.copy(color = bodyColor),
+                inlineContent = inlineContent,
+                maxLines = if (preferences.wrapMessageLines) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { textLayoutResult = it },
+            )
+        }
 
         when (message.outgoingState) {
             OutgoingMessageState.SENDING -> Text(
@@ -928,6 +1103,19 @@ private fun ChatMessageRow(
     }
 }
 
+private fun readableAuthorColor(raw: String?, background: Color, fallback: Color): Color {
+    val hex = raw?.removePrefix("#")?.takeIf { it.length == 6 }?.toIntOrNull(16) ?: return fallback
+    var color = Color(hex or 0xFF000000.toInt())
+    val base = background.luminance()
+    val target = if (base > 0.18f) Color.Black else Color.White
+    repeat(8) {
+        val ink = color.luminance()
+        if ((maxOf(ink, base) + 0.05f) / (minOf(ink, base) + 0.05f) >= 4.5f) return color
+        color = lerp(color, target, 0.2f)
+    }
+    return fallback
+}
+
 private fun ChatMessage.authorLabel(style: ChatNameStyle): String {
     val displayName = author.displayName.trim().ifBlank { author.login.trim() }
     val login = author.login.trim().ifBlank { displayName }
@@ -976,6 +1164,8 @@ private fun SharedInlineEmoteStack(
         SharedInlineEmote(
             imageUrl = requireNotNull(base.imageUrl),
             code = base.text,
+            animatedAsset = base.animatedAsset,
+            animationsEnabled = animationsEnabled,
             animatedEffects = baseAnimatedEffects,
             modifier = Modifier.fillMaxSize(),
             showFallback = true,
@@ -991,6 +1181,8 @@ private fun SharedInlineEmoteStack(
             SharedInlineEmote(
                 imageUrl = imageUrl,
                 code = overlay.text,
+                animatedAsset = overlay.animatedAsset,
+                animationsEnabled = animationsEnabled,
                 animatedEffects = overlayAnimatedEffects,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1006,10 +1198,20 @@ private fun SharedInlineEmoteStack(
 private fun SharedInlineEmote(
     imageUrl: String,
     code: String,
+    animatedAsset: Boolean,
+    animationsEnabled: Boolean,
     animatedEffects: BttvAnimatedEffects = BttvAnimatedEffects(),
     modifier: Modifier = Modifier,
     showFallback: Boolean = true,
 ) {
+    if (animatedAsset) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            PlatformChatMedia(imageUrl, code, animationsEnabled, animatedEffects.colorFilter) {
+                if (showFallback) Text("•", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        return
+    }
     val painter = rememberAsyncImagePainter(model = imageUrl)
     val state by painter.state.collectAsState()
     Box(modifier = modifier, contentAlignment = Alignment.Center) {

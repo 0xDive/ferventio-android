@@ -13,6 +13,7 @@ kotlin {
         namespace = "io.ferventio.shared"
         compileSdk = 37
         minSdk = 26
+        androidResources.enable = true
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }

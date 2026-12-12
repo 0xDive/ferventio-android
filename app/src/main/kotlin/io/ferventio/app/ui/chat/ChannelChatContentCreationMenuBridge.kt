@@ -16,6 +16,7 @@ import io.ferventio.app.domain.ThirdPartyEmoteAsset
  */
 @Composable
 internal fun ChannelChatContent(
+    onAuthenticate: () -> Unit,
     state: FerventioUiState,
     channelId: String,
     interactiveChatState: InteractiveChatOverlayState = InteractiveChatOverlayState(),
@@ -56,6 +57,7 @@ internal fun ChannelChatContent(
     instanceKey: String = channelId,
 ) {
     ChannelChatContent(
+        onAuthenticate = onAuthenticate,
         state = state,
         channelId = channelId,
         interactiveChatState = interactiveChatState,

@@ -1,5 +1,10 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.app.SettingsHomeGroup
+import io.ferventio.shared.ui.app.SettingsSegments
+import io.ferventio.shared.ui.app.SettingsMenuRow as SharedSettingsMenuRow
+import io.ferventio.shared.ui.app.SettingsGroupDivider as SharedDivider
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -240,87 +245,19 @@ import androidx.core.graphics.toColorInt
 @Composable
 internal fun SettingsHomePage(
     state: FerventioUiState,
-    pushState: PushUiState,
     strings: AppStrings,
     modifier: Modifier = Modifier,
     onOpen: (SettingsPage) -> Unit,
-    onLogout: () -> Unit,
 ) {
-    val profile = state.session?.userId?.let(state.userProfilesById::get)
+    val resources = rememberAppResourceStrings(state.appLanguage)
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .navigationBarsPadding()
             .testTag(SETTINGS_HOME_LIST_TEST_TAG),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 6.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item(key = "settings-profile") {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpen(SettingsPage.ACCOUNT) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!profile?.profileImageUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = profile.profileImageUrl,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(MaterialTheme.shapes.extraLarge),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Surface(
-                            modifier = Modifier.size(52.dp),
-                            shape = MaterialTheme.shapes.extraLarge,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.AccountCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(34.dp),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        VerbatimText(
-                            profile?.displayName
-                                ?: state.session?.login ?: strings.noAccount,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        VerbatimText(
-                            state.session?.login?.let { "@$it" }
-                                ?: if (state.isAuthenticated) strings.twitchAccount else strings.readOnlyChats,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    TextButton(onClick = onLogout) {
-                        LocalizedText(if (state.isAuthenticated) strings.signOut else strings.signIn)
-                    }
-                }
-            }
-        }
-
         item(key = "settings-chat") {
             SettingsHomeGroup(strings.settingsChatGroup) {
                 SettingsMenuRow(
@@ -372,7 +309,7 @@ internal fun SettingsHomePage(
                 SettingsMenuRow(
                     icon = Icons.Default.Notifications,
                     title = strings.notifications,
-                    summary = pushStatusLabel(pushState),
+                    summary = resources.string(R.string.settings_notifications_summary),
                     onClick = { onOpen(SettingsPage.NOTIFICATIONS) },
                 )
             }
@@ -409,6 +346,13 @@ internal fun SettingsHomePage(
 
         item(key = "settings-app") {
             SettingsHomeGroup(strings.settingsAppGroup) {
+                SettingsMenuRow(
+                    icon = Icons.Default.AccountCircle,
+                    title = strings.twitchAccount,
+                    summary = state.session?.login?.let { "@$it" } ?: strings.signIn,
+                    onClick = { onOpen(SettingsPage.ACCOUNT) },
+                )
+                SettingsGroupDivider()
                 SettingsMenuRow(
                     icon = Icons.Default.Translate,
                     title = strings.appLanguage,
@@ -508,39 +452,7 @@ internal fun LanguageSelectionRow(
 }
 
 @Composable
-internal fun SettingsHomeGroup(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = Modifier.padding(horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        LocalizedText(
-            title,
-            modifier = Modifier.padding(start = 6.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        ) {
-            Column(content = content)
-        }
-    }
-}
-
-@Composable
-internal fun SettingsGroupDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 58.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
-}
+internal fun SettingsGroupDivider() = SharedDivider()
 
 internal data class AboutLinkItem(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -575,45 +487,13 @@ internal fun SettingsMenuRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(25.dp),
-            tint = if (enabled) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            LocalizedText(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            )
-            summary?.let {
-                LocalizedText(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Icon(
-            Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.4f),
-        )
-    }
+    SharedSettingsMenuRow(
+        icon = icon,
+        title = localizedString(title),
+        summary = summary?.let { localizedString(it) },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -660,7 +540,6 @@ internal fun SettingsSwitchRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun <T> ChoiceButtons(
     values: List<T>,
@@ -668,65 +547,7 @@ internal fun <T> ChoiceButtons(
     label: (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        values.forEach { value ->
-            val modifier = Modifier
-                .widthIn(min = 84.dp)
-                .heightIn(min = 48.dp)
-            if (value == selected) {
-                FilledTonalButton(onClick = { onSelect(value) }, modifier = modifier) {
-                    LocalizedText(label(value), maxLines = 1)
-                }
-            } else {
-                OutlinedButton(onClick = { onSelect(value) }, modifier = modifier) {
-                    LocalizedText(label(value), maxLines = 1)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MentionColorPicker(
-    selectedArgb: Long,
-    onSelect: (Long) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MentionColors.presets.forEach { argb ->
-            val selected = argb == selectedArgb
-            val color = colorFromArgb(argb)
-            Surface(
-                modifier = Modifier
-                    .size(if (selected) 38.dp else 34.dp)
-                    .clickable { onSelect(argb) },
-                shape = MaterialTheme.shapes.extraLarge,
-                color = color,
-                border = BorderStroke(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.outline,
-                ),
-            ) {
-                if (selected) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = localizedString("Выбранный цвет"),
-                            tint = if (color.luminance() > 0.55f) Color.Black else Color.White,
-                        )
-                    }
-                }
-            }
-        }
-    }
+    SettingsSegments(values.map { it to localizedString(label(it)) }, selected, onSelect)
 }
 
 internal fun settingsSyncStatusLabel(status: SettingsSyncStatus): String = when (status) {

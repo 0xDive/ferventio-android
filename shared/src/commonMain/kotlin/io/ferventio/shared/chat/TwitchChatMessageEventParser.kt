@@ -174,7 +174,7 @@ object TwitchChatMessageEventParser {
                     val gif = fragment.objectOrEmpty("gif")
                     ChatFragment.Gif(
                         text = text,
-                        gifId = gif.string("gif_id").orEmpty(),
+                        gifId = gif.string("id") ?: gif.string("gif_id").orEmpty(),
                         url = gif.string("url").orEmpty(),
                     )
                 }

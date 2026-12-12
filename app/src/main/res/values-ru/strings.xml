@@ -1,36 +1,36 @@
 <resources>
     <string name="app_name">Ferventio</string>
     <string name="ferventio_settings_title">Настройки</string>
-    <string name="ferventio_settings_chat_group">ЧАТ</string>
-    <string name="ferventio_settings_features_group">ВОЗМОЖНОСТИ</string>
-    <string name="ferventio_settings_data_group">ДАННЫЕ</string>
-    <string name="ferventio_settings_app_group">ПРИЛОЖЕНИЕ</string>
+    <string name="ferventio_settings_chat_group">Чат</string>
+    <string name="ferventio_settings_features_group">Возможности</string>
+    <string name="ferventio_settings_data_group">Данные</string>
+    <string name="ferventio_settings_app_group">Приложение</string>
     <string name="ferventio_no_account">Без аккаунта</string>
     <string name="ferventio_twitch_account">Аккаунт Twitch</string>
     <string name="ferventio_read_only_chats">Чтение чатов без отправки</string>
     <string name="ferventio_sign_in">Войти</string>
     <string name="ferventio_sign_out">Выйти</string>
-    <string name="ferventio_messages_and_appearance">Сообщения и оформление</string>
-    <string name="ferventio_messages_and_appearance_summary">Аватары, время, значки, удалённые сообщения и emotes</string>
+    <string name="ferventio_messages_and_appearance">Сообщения и внешний вид</string>
+    <string name="ferventio_messages_and_appearance_summary">Тема, шрифт, значки, эмоуты и GIF</string>
     <string name="ferventio_input_and_behavior">Ввод и поведение</string>
-    <string name="ferventio_input_and_behavior_summary">Черновики, Enter, отображение emotes и переключение каналов</string>
+    <string name="ferventio_input_and_behavior_summary">Отправка, эмоуты и быстрая модерация</string>
     <string name="ferventio_user_card">Карточка пользователя</string>
-    <string name="ferventio_user_card_summary">Timeout-интервалы и порядок кнопок модерации</string>
-    <string name="ferventio_highlights">Highlights</string>
-    <string name="ferventio_highlights_summary">Имя, слова, regex, роли, reply, rewards и bits</string>
-    <string name="ferventio_ignore">Ignore</string>
-    <string name="ferventio_ignore_summary">Пользователи, слова, bot-команды и типы сообщений</string>
+    <string name="ferventio_user_card_summary">Длительность тайм-аутов и порядок кнопок</string>
+    <string name="ferventio_highlights">Подсветка</string>
+    <string name="ferventio_highlights_summary">Имена, слова, роли, ответы и награды</string>
+    <string name="ferventio_ignore">Игнорирование</string>
+    <string name="ferventio_ignore_summary">Пользователи, слова, команды ботов и типы сообщений</string>
     <string name="ferventio_filter_language">Язык фильтров</string>
-    <string name="ferventio_filter_language_summary">Выражения, preview, filtered splits и импорт/экспорт</string>
+    <string name="ferventio_filter_language_summary">Выражения, предпросмотр, импорт и экспорт</string>
     <string name="ferventio_notifications">Уведомления</string>
-    <string name="ferventio_local_history">Локальная история</string>
-    <string name="ferventio_local_history_summary">Хранение сообщений и очистка истории</string>
+    <string name="ferventio_local_history">История</string>
+    <string name="ferventio_local_history_summary">Недавние сообщения и локальное хранение</string>
     <string name="ferventio_image_cache">Кэш изображений</string>
-    <string name="ferventio_image_cache_summary">Emotes, badges и аватары</string>
+    <string name="ferventio_image_cache_summary">Эмоуты, значки и аватары</string>
     <string name="ferventio_export_and_sync">Экспорт и синхронизация</string>
-    <string name="ferventio_export_and_sync_summary">Резервные копии и перенос между устройствами</string>
+    <string name="ferventio_export_and_sync_summary">Резервные копии, восстановление и история версий</string>
     <string name="ferventio_diagnostics">Диагностика</string>
-    <string name="ferventio_diagnostics_summary">Twitch transport, Room и состояние соединения</string>
+    <string name="ferventio_diagnostics_summary">Подключение к Twitch и локальная база данных</string>
     <string name="ferventio_about_title">О приложении</string>
     <string name="ferventio_about_summary">Android-клиент Twitch-чата и модерации, адаптирующий механику Chatterino под мобильный интерфейс.</string>
     <string name="ferventio_about_project_title">Ferventio</string>
@@ -127,10 +127,10 @@
     <string name="ferventio_quick_delete_confirm_title">Удалить сообщение?</string>
     <string name="ferventio_quick_delete_confirm_body">Сообщение будет удалено из Twitch-чата.</string>
     <string name="ferventio_quick_action_cancel">Отмена</string>
-    <string name="ferventio_quick_ban_setting">Быстрый бан возле времени</string>
-    <string name="ferventio_quick_ban_setting_summary">Показывать компактную кнопку бана у сообщений, если у тебя есть права модератора. Бан всё равно требует подтверждения.</string>
-    <string name="ferventio_quick_delete_setting">Быстрое удаление возле времени</string>
-    <string name="ferventio_quick_delete_setting_summary">Показывать компактную кнопку удаления у сообщений, если у тебя есть права модератора. Удаление всё равно требует подтверждения.</string>
+    <string name="ferventio_quick_ban_setting">Показывать кнопку быстрого бана</string>
+    <string name="ferventio_quick_ban_setting_summary">Доступно в чатах, где вы можете блокировать пользователей.</string>
+    <string name="ferventio_quick_delete_setting">Показывать кнопку быстрого удаления</string>
+    <string name="ferventio_quick_delete_setting_summary">Доступно в чатах, где вы можете удалять сообщения.</string>
     <string name="ferventio_nuke_preview_title">Предпросмотр Nuke</string>
     <string name="ferventio_nuke_query_label">Фраза или шаблон</string>
     <string name="ferventio_nuke_plain_text">Обычный текст</string>
@@ -361,7 +361,7 @@
     <string name="ui_slow_mode_ukazhi_celoe_chislo_ot_3_do_120_sekund_a771c6c8">Slow mode: укажи целое число от 3 до 120 секунд</string>
     <string name="ui_stream_online_izmenenie_title_i_game_37a28ace">Stream online, изменение title и game</string>
     <string name="ui_timeout_do_arg_491d0dca">timeout до %1$s</string>
-    <string name="ui_timeout_intervaly_54d3fef6">Timeout-интервалы</string>
+    <string name="ui_timeout_intervaly_54d3fef6">Длительность тайм-аутов</string>
     <string name="ui_twitch_api_vydaet_polnyy_spisok_vip_tolko_vladelcu_k_1703d8b9">Twitch API выдаёт полный список VIP только владельцу канала</string>
     <string name="ui_twitch_api_vydaet_polnyy_spisok_banov_i_timeout_tolk_0ec47956">Twitch API выдаёт полный список банов и timeout только владельцу канала</string>
     <string name="ui_twitch_api_vydaet_polnyy_spisok_moderatorov_tolko_vl_ef0fc075">Twitch API выдаёт полный список модераторов только владельцу канала</string>
@@ -413,7 +413,7 @@
     <string name="ui_aktivnye_migracii_1_2_3_4_5_6_7_8_9_istoriya_mention_eb1e027c">Активные миграции: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. История, Mentions и позиция прокрутки сохраняются без destructive migration.</string>
     <string name="ui_aktivnyy_ban_ili_taymaut_budet_snyat_nemedlenno_ee001507">Активный бан или таймаут будет снят немедленно.</string>
     <string name="ui_animirovannyy_133e67cd">Анимированный</string>
-    <string name="ui_animirovat_emotes_816fbe7b">Анимировать emotes</string>
+    <string name="ui_animirovat_emotes_816fbe7b">Анимировать эмоуты и GIF</string>
     <string name="ui_anonim_3924e89d">Аноним</string>
     <string name="ui_b_923f9729">Б</string>
     <string name="ui_bany_b9a0a01a">Баны</string>
@@ -442,7 +442,7 @@
     <string name="ui_vladelec_kanala_1468689e">Владелец канала</string>
     <string name="ui_voydi_cherez_twitch_dlya_moderacii_82a8e1b1">Войди через Twitch для модерации</string>
     <string name="ui_voydi_cherez_twitch_chtoby_otpravlyat_soobscheniya_788a8ae0">Войди через Twitch, чтобы отправлять сообщения</string>
-    <string name="ui_voydi_cherez_twitch_chtoby_pisat_015e949d">Войди через Twitch, чтобы писать</string>
+    <string name="ui_voydi_cherez_twitch_chtoby_pisat_015e949d">Войти через Twitch, чтобы писать</string>
     <string name="ui_voyti_cherez_sayt_ferventio_06f13346">Войти через сайт Ferventio</string>
     <string name="ui_vosstanavlivaem_avtonomnoe_soedinenie_e67ddd88">Восстанавливаем автономное соединение</string>
     <string name="ui_vosstanavlivaem_kanaly_i_istoriyu_50dde7ff">Восстанавливаем каналы и историю…</string>
@@ -484,7 +484,7 @@
     <string name="ui_deystvuet_s_arg_35d29c01">Действует с %1$s</string>
     <string name="ui_diagnostika_skopirovana_a2d114d8">Диагностика скопирована</string>
     <string name="ui_dlya_arg_ne_ukazan_argument_arg_ee745536">Для /%1$s не указан аргумент {%2$s}</string>
-    <string name="ui_dlya_emotes_badges_i_dopolnitelnoy_publichnoy_metada_fa5976af">Для emotes, badges и дополнительной публичной metadata приложение может обращаться к BTTV, FrankerFaceZ, 7TV, IVR.fi и их CDN. Эти провайдеры получают сетевые metadata запроса.</string>
+    <string name="ui_dlya_emotes_badges_i_dopolnitelnoy_publichnoy_metada_fa5976af">Для загрузки GIF, эмоутов, значков и общедоступных данных Ferventio может обращаться к GIPHY, BTTV, FrankerFaceZ, 7TV, IVR.fi и их сетям доставки контента. Провайдеры получают обычные сетевые данные запроса, включая IP-адрес.</string>
     <string name="ui_dlya_push_uvedomleniy_play_sborka_registriruet_fcm_t_36b8c9e5">Для push-уведомлений Play-сборка регистрирует FCM token и installation ID на настроенном Ferventio Server.</string>
     <string name="ui_dlya_vosstanovleniya_nuzhen_vhod_cherez_server_ferve_2309baa9">Для восстановления нужен вход через сервер Ferventio</string>
     <string name="ui_dlya_dostupa_ispravleniya_ili_udaleniya_dannyh_kotor_7a1ad3fe">Для доступа, исправления или удаления данных, которые хранит конкретный Ferventio Server, следует обратиться к его оператору по privacy-контакту, указанному выше.</string>
@@ -780,7 +780,7 @@
     <string name="ui_novyy_interval_096408bc">Новый интервал</string>
     <string name="ui_novyy_filtr_c18fd5be">Новый фильтр</string>
     <string name="ui_nuzhno_razreshit_konflikt_af87ae3e">Нужно разрешить конфликт</string>
-    <string name="ui_oba_5ea5e35e">Оба</string>
+    <string name="ui_oba_5ea5e35e">Имя и логин</string>
     <string name="ui_obnaruzhen_cikl_polzovatelskih_komand_arg_4e1f6177">Обнаружен цикл пользовательских команд: /%1$s</string>
     <string name="ui_obnovit_c2f668e5">Обновить</string>
     <string name="ui_obnovlenie_twitch_tokena_arg_406bdff8">Обновление Twitch-токена: %1$s</string>
@@ -877,7 +877,7 @@
     <string name="ui_perepodklyuchit_91c2406a">Переподключить</string>
     <string name="ui_perepodklyuchit_eventsub_53cd2f93">Переподключить EventSub</string>
     <string name="ui_plotno_48ebd639">Плотно</string>
-    <string name="ui_plotnost_soobscheniy_19ac827c">Плотность сообщений</string>
+    <string name="ui_plotnost_soobscheniy_19ac827c">Интервал между сообщениями</string>
     <string name="ui_po_umolchaniyu_469631cb">По умолчанию</string>
     <string name="ui_povrezhdennyy_device_secret_a70367dc">Повреждённый device secret</string>
     <string name="ui_povtor_cherez_arg_s_popytka_arg_iz_arg_19b7ee4a">Повтор через %1$s с (попытка %2$s из %3$s)</string>
@@ -914,7 +914,7 @@
     <string name="ui_pokazat_polzovateley_v_chate_0a68a263">Показать пользователей в чате</string>
     <string name="ui_pokazat_spisok_komand_63abe314">Показать список команд</string>
     <string name="ui_pokazat_tekst_licenzii_a62cd485">Показать текст лицензии</string>
-    <string name="ui_pokazyvat_animated_versii_twitch_betterttv_ffz_i_7tv_a2c4aff0">Показывать animated-версии Twitch, BetterTTV, FFZ и 7TV emotes.</string>
+    <string name="ui_pokazyvat_animated_versii_twitch_betterttv_ffz_i_7tv_a2c4aff0">Показывать GIF и анимированные эмоуты Twitch, BetterTTV, FFZ и 7TV.</string>
     <string name="ui_pokazyvat_ban_2ed34d8d">Показывать Ban</string>
     <string name="ui_pokazyvat_twitch_i_frankerfacez_badges_ryadom_s_niko_c7198ee7">Показывать Twitch и FrankerFaceZ badges рядом с ником и в карточке пользователя.</string>
     <string name="ui_pokazyvat_v_highlights_split_22c8fe3a">Показывать в Highlights split</string>
@@ -989,7 +989,7 @@
     <string name="ui_razbanit_5705e482">Разбанить</string>
     <string name="ui_razblokirovat_d4ab263a">Разблокировать</string>
     <string name="ui_razblokirovat_arg_d74aba71">Разблокировать @%1$s?</string>
-    <string name="ui_razmer_emotes_da6bc927">Размер emotes</string>
+    <string name="ui_razmer_emotes_da6bc927">Размер эмоутов</string>
     <string name="ui_razmer_emotes_vne_dopustimogo_diapazona_6c3d9263">Размер emotes вне допустимого диапазона</string>
     <string name="ui_razmer_shrifta_03b49f21">Размер шрифта</string>
     <string name="ui_razmer_shrifta_vne_dopustimogo_diapazona_68e3d299">Размер шрифта вне допустимого диапазона</string>
@@ -1120,7 +1120,7 @@
     <string name="ui_ssylka_avtorizacii_istekla_zapusti_vhod_esche_raz_f243a987">Ссылка авторизации истекла. Запусти вход ещё раз.</string>
     <string name="ui_staticheskiy_4e3090a8">Статический</string>
     <string name="ui_status_arg_b4f04e5f">Статус: %1$s</string>
-    <string name="ui_stil_imeni_49d958ef">Стиль имени</string>
+    <string name="ui_stil_imeni_49d958ef">Как показывать автора</string>
     <string name="ui_stranica_emouta_e4365f77">Страница эмоута</string>
     <string name="ui_stroka_ne_zakryta_b05add11">Строка не закрыта</string>
     <string name="ui_strokovyy_operator_01aa940e">Строковый оператор</string>
@@ -1142,7 +1142,7 @@
     <string name="ui_token_vydan_2d0a170d">Токен выдан</string>
     <string name="ui_token_vydan_drugomu_twitch_client_id_91a403b4">Токен выдан другому Twitch Client ID</string>
     <string name="ui_token_vydan_drugomu_twitch_polzovatelyu_d498f839">Токен выдан другому Twitch пользователю</string>
-    <string name="ui_tolko_emotes_f3081e59">Только emotes</string>
+    <string name="ui_tolko_emotes_f3081e59">Только эмоуты</string>
     <string name="ui_tolko_podpischiki_afa383c4">Только подписчики</string>
     <string name="ui_tolko_follovery_6d7bc5fc">Только фолловеры</string>
     <string name="ui_trebuetsya_nastroyka_542466aa">Требуется настройка</string>
@@ -1236,4 +1236,36 @@
     <string name="ui_eto_soobschenie_esche_nelzya_zakrepit_bc530d47">Это сообщение ещё нельзя закрепить</string>
     <string name="ui_eto_ustroystvo_otozvano_servernye_sessii_i_push_regi_2627b50e">Это устройство отозвано. Серверные сессии и push-регистрация удалены; локальная история сохранена.</string>
     <string name="ui_yazyk_filtrov_4cec2739">Язык фильтров</string>
+    <string name="workspace_welcome">Откройте чат Twitch</string>
+    <string name="workspace_guest_summary">Читайте чат без аккаунта. Войдите через Twitch, чтобы писать сообщения и модерировать чат.</string>
+    <string name="workspace_account_summary">Добавьте первый канал. Переключаться между чатами можно свайпом.</string>
+    <string name="workspace_sign_in">Войти через Twitch</string>
+    <string name="chat_preview_title">Пример чата</string>
+    <string name="chat_preview_hello">Всем привет!</string>
+    <string name="chat_preview_reply">привет!</string>
+    <string-array name="mention_color_names">
+        <item>Золотой</item>
+        <item>Фиолетовый</item>
+        <item>Голубой</item>
+        <item>Зелёный</item>
+        <item>Оранжевый</item>
+        <item>Красный</item>
+    </string-array>
+    <string name="chat_emote_section">Эмоуты и GIF</string>
+    <string name="chat_settings_wrap_messages">Переносить длинные сообщения</string>
+    <string name="chat_settings_auto_scroll">Автопрокрутка новых сообщений</string>
+    <string name="chat_settings_repeat_collapse">Сворачивать повторы сообщений</string>
+    <string name="chat_settings_show_avatars">Показывать аватары</string>
+    <string name="chat_settings_show_badges">Показывать значки</string>
+    <string name="chat_settings_show_timestamps">Показывать время отправки</string>
+    <string name="chat_settings_show_deleted_content">Показывать текст удалённых сообщений</string>
+    <string name="chat_settings_show_system_messages">Системные сообщения в чате</string>
+    <string name="chat_settings_bttv">Эмоуты BetterTTV</string>
+    <string name="chat_settings_ffz">Эмоуты FrankerFaceZ</string>
+    <string name="chat_settings_7tv">Эмоуты 7TV</string>
+    <string name="chat_settings_animate_emotes">Анимировать эмоуты и GIF</string>
+    <string name="settings_notifications_summary">Разрешения и уведомления о сообщениях</string>
+    <string name="chat_waiting_for_messages">Ждём сообщения…</string>
+    <string name="workspace_channel_login">Логин канала или ссылка</string>
+    <string name="workspace_channel_example">twitch.tv/twitchdev</string>
 </resources>

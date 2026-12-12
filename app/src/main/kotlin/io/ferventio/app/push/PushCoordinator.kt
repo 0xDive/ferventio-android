@@ -12,6 +12,7 @@ import io.ferventio.app.data.SettingsStore
 import io.ferventio.app.domain.AutoModHeldMessage
 import io.ferventio.app.domain.ChatMessage
 import io.ferventio.app.domain.HighlightAlert
+import io.ferventio.shared.push.ModerationPushPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
@@ -32,8 +34,10 @@ class PushCoordinator(
     private val appContext = context.applicationContext
     private val provider = PlatformPushProviderFactory.create(appContext)
     private val notificationPresenter = NotificationPresenter(appContext)
+    private val backendRegistrationGate = PushRegistrationUpsertGate()
     private val json = Json { ignoreUnknownKeys = true }
     private var registrationContextProvider: () -> PushRegistrationContext = { PushRegistrationContext() }
+    private var awaitRegistrationReady: suspend () -> Unit = {}
     private var payloadHandler: (PushNotificationPayload) -> Unit = {}
 
     private val mutableState = MutableStateFlow(
@@ -51,7 +55,11 @@ class PushCoordinator(
     )
     val state: StateFlow<PushUiState> = mutableState.asStateFlow()
 
-    fun setRegistrationContextProvider(provider: () -> PushRegistrationContext) {
+    fun setRegistrationContextProvider(
+        provider: () -> PushRegistrationContext,
+        awaitReady: suspend () -> Unit,
+    ) {
+        awaitRegistrationReady = awaitReady
         registrationContextProvider = provider
     }
 
@@ -137,7 +145,9 @@ class PushCoordinator(
                 withContext(Dispatchers.Main) {
                     provider.register(activity, null)
                 }
-            }.onFailure { error -> fail(error.userMessage()) }
+            }.onFailure { error ->
+                if (settingsStore.pushEnabled) fail(error.userMessage())
+            }
         }
     }
 
@@ -208,6 +218,9 @@ class PushCoordinator(
                         channelIds = context.channelIds,
                         moderatorChannelIds = context.moderatorChannelIds,
                         notificationRules = context.notificationRules,
+                        notificationChannelRules = context.notificationChannelRules,
+                        notificationChannelMutedUntilEpochMillis =
+                            context.notificationChannelMutedUntilEpochMillis,
                         highlightPhrases = context.highlightPhrases,
                         selectedUserLogins = context.selectedUserLogins,
                     )
@@ -223,12 +236,23 @@ class PushCoordinator(
                         channelIds = context.channelIds,
                         moderatorChannelIds = context.moderatorChannelIds,
                         notificationRules = context.notificationRules,
+                        notificationChannelRules = context.notificationChannelRules,
+                        notificationChannelMutedUntilEpochMillis =
+                            context.notificationChannelMutedUntilEpochMillis,
                         highlightPhrases = context.highlightPhrases,
                         selectedUserLogins = context.selectedUserLogins,
                     )
                 }
-                client.register(serverUrl, request)
+                backendRegistrationGate.submit(serverUrl, request) {
+                    if (!settingsStore.pushEnabled) {
+                        false
+                    } else {
+                        client.register(serverUrl, request)
+                        true
+                    }
+                }
             }.onSuccess {
+                if (!settingsStore.pushEnabled) return@onSuccess
                 mutableState.update {
                     it.copy(
                         enabled = true,
@@ -246,12 +270,17 @@ class PushCoordinator(
                     )
                 }
                 provider.activate()
-            }.onFailure { error -> fail(error.userMessage()) }
+            }.onFailure { error ->
+                if (settingsStore.pushEnabled) fail(error.userMessage())
+            }
         }
     }
 
     fun showReplyNotification(message: ChatMessage) {
-        if (!settingsStore.pushEnabled || !settingsStore.replyNotificationsEnabled) return
+        if (
+            !settingsStore.pushEnabled ||
+            !settingsStore.notificationEnabled("reply", message.channelId)
+        ) return
         notificationPresenter.show(
             PushNotificationPayload(
                 type = "reply",
@@ -265,13 +294,21 @@ class PushCoordinator(
     }
 
     fun showHighlightAlert(alert: HighlightAlert) {
-        if (alert.playSound && !alert.push) {
+        val decision = resolveHighlightDelivery(
+            deliveryEnabled = settingsStore.notificationEnabled(
+                "highlight",
+                alert.message.channelId,
+            ),
+            pushRequested = alert.push,
+            playSoundRequested = alert.playSound,
+        )
+        if (decision.playStandaloneSound) {
             runCatching {
                 val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 RingtoneManager.getRingtone(appContext, sound)?.play()
             }
         }
-        if (!alert.push) return
+        if (!decision.showNotification) return
         notificationPresenter.show(
             PushNotificationPayload(
                 type = "highlight",
@@ -281,13 +318,13 @@ class PushCoordinator(
                 channelLogin = alert.message.channelLogin,
                 messageId = alert.message.id,
                 destination = "mentions",
-                silent = !alert.playSound,
+                silent = decision.notificationSilent,
             ),
         )
     }
 
     fun showAutoModNotification(message: AutoModHeldMessage) {
-        if (!settingsStore.autoModNotificationsEnabled) return
+        if (!settingsStore.notificationEnabled("automod_hold", message.channelId)) return
         notificationPresenter.show(
             PushNotificationPayload(
                 type = "automod_hold",
@@ -301,14 +338,23 @@ class PushCoordinator(
         )
     }
 
-    fun onPushPayload(content: ByteArray) {
+    suspend fun onPushPayload(content: ByteArray) {
         val raw = content.toString(Charsets.UTF_8)
         runCatching { json.decodeFromString<PushNotificationPayload>(raw) }
-            .onSuccess(::onPushPayload)
+            .onSuccess { onPushPayload(it) }
             .onFailure { fail("Некорректный push: ${it.userMessage()}") }
     }
 
-    fun onPushPayload(payload: PushNotificationPayload): Boolean {
+    suspend fun onPushPayload(payload: PushNotificationPayload): Boolean {
+        if (ModerationPushPolicy.requiresRole(payload.type, payload.destination)) {
+            // The messaging service can start the process before channels and roles are restored.
+            withTimeoutOrNull(5_000L) { awaitRegistrationReady() } ?: return false
+            val current = registrationContextProvider()
+            if (!ModerationPushPolicy.canReceive(
+                    payload.channelId, current.userId, current.channelIds, current.moderatorChannelIds,
+                )
+            ) return false
+        }
         val eventId = payload.eventId
         if (!eventId.isNullOrBlank()) {
             val recent = settingsStore.pushRecentEventIds
@@ -317,7 +363,9 @@ class PushCoordinator(
             settingsStore.pushLastEventId = eventId
         }
         runCatching { payloadHandler(payload) }
-        notificationPresenter.show(payload)
+        if (settingsStore.notificationEnabled(payload.type, payload.channelId)) {
+            notificationPresenter.show(payload)
+        }
         mutableState.update {
             it.copy(
                 status = PushStatus.ACTIVE,
@@ -460,9 +508,14 @@ class PushCoordinator(
         installationId: String,
         deviceSecret: String,
     ) {
-        if (serverUrl.isBlank()) return
         scope.launch {
-            runCatching { client.unregister(serverUrl, installationId, deviceSecret) }
+            runCatching {
+                backendRegistrationGate.clear {
+                    if (serverUrl.isNotBlank()) {
+                        client.unregister(serverUrl, installationId, deviceSecret)
+                    }
+                }
+            }
         }
     }
 

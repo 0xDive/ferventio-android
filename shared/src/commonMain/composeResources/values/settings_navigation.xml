@@ -6,7 +6,7 @@
     <string name="settings_messages_appearance">Messages &amp; appearance</string>
     <string name="settings_messages_appearance_summary">Avatars, timestamps, badges, deleted messages and emotes</string>
     <string name="settings_input_behavior">Input &amp; behavior</string>
-    <string name="settings_input_behavior_summary">Drafts, Enter behavior, emote presentation and quick moderation</string>
+    <string name="settings_input_behavior_summary">Sending, emotes and quick moderation</string>
     <string name="settings_user_card_summary">Timeout presets and moderation button order</string>
     <string name="settings_message_rules_summary">Highlights, Ignore and notification actions</string>
     <string name="settings_highlights_summary">Name, words, regex, roles, reply, rewards and bits</string>
@@ -50,7 +50,8 @@
     <string name="settings_language_english_summary">English</string>
     <string name="settings_theme_scale_section">Theme &amp; scale</string>
     <string name="settings_messages_section">Messages</string>
-    <string name="settings_emotes_section">Emotes</string>
+    <string name="settings_emotes_section">Emotes and GIFs</string>
     <string name="settings_notifications_section">Push notifications</string>
     <string name="settings_back">Back</string>
+    <string name="settings_cache_summary">Emotes, badges, and avatars</string>
 </resources>

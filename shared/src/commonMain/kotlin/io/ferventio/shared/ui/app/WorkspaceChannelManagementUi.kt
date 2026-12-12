@@ -14,6 +14,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import io.ferventio.app.domain.twitch.twitchChannelLogin
+import io.ferventio.shared.generated.resources.workspace_invalid_login
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -423,15 +432,35 @@ internal fun WorkspaceAddChannelDialog(
     onAdd: (String) -> Unit,
 ) {
     var login by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val normalized = twitchChannelLogin(login)
+    val invalid = login.isNotBlank() && normalized == null
+    fun submit() {
+        if (busy || !canAddChannel || normalized == null) return
+        onAdd(normalized)
+        onDismiss()
+    }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(Res.string.workspace_add_channel_title)) },
         text = {
+            LaunchedEffect(focus) { focus.requestFocus() }
             OutlinedTextField(
                 value = login,
-                onValueChange = { login = it.take(26) },
-                modifier = Modifier.fillMaxWidth(),
+                onValueChange = { login = it.take(512) },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Go,
+                ),
+                keyboardActions = KeyboardActions(onGo = { submit() }),
+                isError = invalid,
+                placeholder = { Text("twitch.tv/twitchdev") },
+                supportingText = if (invalid) {
+                    { Text(stringResource(Res.string.workspace_invalid_login)) }
+                } else null,
                 label = { Text(stringResource(Res.string.workspace_channel_login)) },
                 singleLine = true,
                 enabled = !busy && canAddChannel,
@@ -439,14 +468,8 @@ internal fun WorkspaceAddChannelDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    val normalizedLogin = login.trim()
-                    if (normalizedLogin.isNotEmpty() && canAddChannel) {
-                        onAdd(normalizedLogin)
-                        onDismiss()
-                    }
-                },
-                enabled = !busy && canAddChannel && login.isNotBlank(),
+                onClick = ::submit,
+                enabled = !busy && canAddChannel && normalized != null,
             ) {
                 Text(stringResource(Res.string.workspace_add))
             }

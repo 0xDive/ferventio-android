@@ -15,7 +15,7 @@
     <string name="privacy_crash_other">Crash-reporting behavior depends on the current platform and distribution configuration.</string>
     <string name="privacy_network_title">3. Network data and purpose</string>
     <string name="privacy_network_twitch">To read chat, send messages, moderate channels, and load Twitch metadata, Ferventio communicates with Twitch APIs and real-time services such as Helix and EventSub. Twitch receives ordinary request metadata such as your IP address.</string>
-    <string name="privacy_network_emotes">For emotes, badges, and additional public metadata, Ferventio may contact BTTV, FrankerFaceZ, 7TV, IVR.fi, and their content-delivery networks. Those providers receive ordinary network request metadata.</string>
+    <string name="privacy_network_emotes">Ferventio may load GIFs, emotes, badges and public metadata from GIPHY, BTTV, FrankerFaceZ, 7TV, IVR.fi and their content delivery networks. These providers receive network request metadata, including your IP address.</string>
     <string name="privacy_push_apns">If notifications are enabled, the iOS app receives a device token from Apple Push Notification service (APNs) and may register that token with the configured Ferventio Server together with the installation identity needed for delivery.</string>
     <string name="privacy_push_fcm">If notifications are enabled, this Android build may receive an FCM token and register it with the configured Ferventio Server together with the installation identity needed for delivery.</string>
     <string name="privacy_push_embedded_socket">This build may receive notifications through an authenticated embedded socket instead of a third-party mobile push provider.</string>

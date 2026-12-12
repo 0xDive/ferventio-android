@@ -64,6 +64,7 @@ fun FerventioModeratedChatScreen(
     channel: ChatChannel,
     moderatorChannelIds: Set<String>,
     filterQuery: String = "",
+    onAuthenticate: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val runtime = LocalFerventioRuntimeState.current
@@ -412,6 +413,10 @@ fun FerventioModeratedChatScreen(
         return true
     }
 
+    val autoModHeldMessages = remember(runtime.chat.autoModQueue, channel.id) {
+        runtime.chat.autoModHeldMessages(channel.id)
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         InteractiveChatOverlayCards(channelId = channel.id)
 
@@ -438,6 +443,7 @@ fun FerventioModeratedChatScreen(
                 null
             },
             onMessageLongPress = { message -> messageActionsTarget = message },
+            onOpenThread = { message -> threadTarget = message },
             onRetryMessage = { message ->
                 runtime.authentication.state.authentication?.let { authentication ->
                     scope.launch {
@@ -484,7 +490,7 @@ fun FerventioModeratedChatScreen(
                 }
             },
             onQuickDelete = ::deleteMessage,
-            autoModHeldMessages = runtime.chat.autoModHeldMessages(channel.id),
+            autoModHeldMessages = autoModHeldMessages,
             onAutoModDecision = if (canModerateChannel) {
                 { messageId, approve -> decideAutoModMessage(messageId, approve) }
             } else {
@@ -494,6 +500,7 @@ fun FerventioModeratedChatScreen(
         )
 
         SharedChatComposer(
+            onAuthenticate = onAuthenticate,
             channel = channel,
             replyTarget = replyTarget,
             onCancelReply = { replyTarget = null },

@@ -4,6 +4,7 @@ import io.ferventio.app.domain.AutoModHeldMessage
 import io.ferventio.app.domain.HighlightAlert
 import io.ferventio.app.domain.MessageRuleEvaluator
 import io.ferventio.app.domain.StoredAuthentication
+import io.ferventio.app.domain.SystemChatMessages
 import io.ferventio.shared.history.ChatHistoryPersistenceRuntime
 import io.ferventio.shared.settings.SharedMessageRulesSnapshot
 import io.ferventio.shared.settings.SharedMessageRulesStateHolder
@@ -31,6 +32,13 @@ internal class TwitchChatSessionRuntime(
     private var evaluatorRules = messageRules?.snapshot ?: SharedMessageRulesSnapshot()
     private var messageRuleEvaluator = compileEvaluator(evaluatorRules)
     private val autoModOrderingGuard = AutoModEventOrderingGuard()
+    private var currentEventSubSessionId: String? = null
+
+    fun onSessionOpened(sessionId: String) {
+        val normalized = sessionId.trim().takeIf(String::isNotEmpty) ?: return
+        currentEventSubSessionId = normalized
+        state.updateEventSubSessionId(normalized)
+    }
 
     suspend fun onSessionReady(sessionId: String): Int {
         supplementalSubscriptionsJob?.cancel()
@@ -61,6 +69,18 @@ internal class TwitchChatSessionRuntime(
             onSocketError(
                 TwitchEventSubAuthorizationRevokedException(envelope.subscriptionType),
             )
+            return true
+        }
+
+        if (envelope.type == "notification" && envelope.subscriptionType == "channel.moderate") {
+            val action = TwitchModerationActionParser.parse(
+                envelope.eventPayload ?: return false,
+                envelope.messageTimestamp.orEmpty(),
+                envelope.messageId.orEmpty(),
+            )
+            if (action.channelId !in workspace.moderatorChannelIds || action.action.isBlank()) return true
+            // Do not generate highlights or store moderator-only details in local chat history.
+            state.append(SystemChatMessages.moderation(action))
             return true
         }
 
@@ -98,6 +118,7 @@ internal class TwitchChatSessionRuntime(
         val autoMod = runCatching { TwitchAutoModEventParser.parse(envelope) }.getOrNull()
         if (autoMod != null) {
             val message = autoMod.message
+            if (message.channelId !in workspace.moderatorChannelIds) return true
             when (autoMod) {
                 is TwitchAutoModEvent.Held -> {
                     if (autoModOrderingGuard.shouldAcceptHold(message.messageId)) {
@@ -163,6 +184,9 @@ internal class TwitchChatSessionRuntime(
     }
 
     fun onSocketError(error: Throwable) {
+        if (TwitchEventSubConnectionPolicy.isWebSocketTransportLimit(error)) {
+            state.markEventSubTransportLimitReached(error.message)
+        }
         if (error.isTwitchAuthenticationFailure()) {
             state.markAuthenticationRequired(error.message)
             return
@@ -179,6 +203,8 @@ internal class TwitchChatSessionRuntime(
     fun close() {
         supplementalSubscriptionsJob?.cancel()
         supplementalSubscriptionsJob = null
+        state.clearEventSubSessionId(currentEventSubSessionId)
+        currentEventSubSessionId = null
     }
 
     private fun currentMessageRuleEvaluator(): MessageRuleEvaluator {

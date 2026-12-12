@@ -27,6 +27,7 @@ internal data class ChatMessageSegment(
     val url: String? = null,
     val imageUrl: String? = null,
     val zeroWidth: Boolean = false,
+    val animatedAsset: Boolean = false,
     val bttvModifiers: Set<BttvEmoteModifier> = emptySet(),
 )
 
@@ -48,7 +49,7 @@ internal fun projectChatMessage(
     deletedPlaceholder: String,
     thirdPartyEmotes: Map<String, ThirdPartyEmoteAsset> = emptyMap(),
     cheermoteAssetsByPrefix: Map<String, List<CheermoteAsset>> = emptyMap(),
-    animatedMediaSupported: Boolean = supportsAnimatedChatMedia,
+    animatedMediaSupported: Boolean = true,
     showDeletedMessageContent: Boolean = false,
 ): ChatMessagePresentation {
     val badges = message.badges.distinctBy { badge -> "${badge.setId}/${badge.id}" }
@@ -118,6 +119,7 @@ private fun projectFragment(
         ChatMessageSegment(
             text = fragment.text,
             kind = ChatMessageSegmentKind.TWITCH_EMOTE,
+            animatedAsset = animatedMediaSupported && "animated" in fragment.formats,
             imageUrl = ChatAssetResolver.twitchEmoteUrl(
                 fragment = fragment,
                 animate = animatedMediaSupported,
@@ -130,13 +132,14 @@ private fun projectFragment(
             kind = ChatMessageSegmentKind.THIRD_PARTY_EMOTE,
             imageUrl = ChatAssetResolver.absoluteImageUrl(fragment.imageUrl),
             zeroWidth = fragment.zeroWidth,
+            animatedAsset = fragment.animated,
         ),
     )
     is ChatFragment.Gif -> listOf(
         ChatMessageSegment(
             text = fragment.text,
             kind = ChatMessageSegmentKind.GIF,
-            imageUrl = ChatAssetResolver.absoluteImageUrl(fragment.url),
+            imageUrl = ChatAssetResolver.twitchGifUrl(fragment.url),
         ),
     )
     is ChatFragment.Mention -> listOf(
@@ -157,6 +160,7 @@ private fun projectFragment(
                 text = fragment.text,
                 kind = ChatMessageSegmentKind.CHEERMOTE,
                 imageUrl = asset?.imageUrl(animatedMediaSupported),
+                animatedAsset = asset?.animatedImageUrl != null && asset.imageUrl(animatedMediaSupported) == asset.animatedImageUrl,
             ),
         )
     }

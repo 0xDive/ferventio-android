@@ -7,7 +7,7 @@
     <string name="workspace_loading">Загружаем каналы…</string>
     <string name="workspace_load_failed">Не удалось восстановить каналы</string>
     <string name="workspace_no_channels">Пока нет каналов</string>
-    <string name="workspace_no_channels_summary">Здесь появятся каналы из синхронизированных настроек.</string>
+    <string name="workspace_no_channels_summary">Добавьте первый канал. Переключаться между чатами можно свайпом.</string>
     <string name="workspace_menu">Открыть каналы</string>
     <string name="workspace_more">Другие действия</string>
     <string name="workspace_signed_in_as">Выполнен вход как @%1$s</string>
@@ -28,31 +28,31 @@
     <string name="settings_theme_amoled">AMOLED</string>
     <string name="settings_font_size">Размер шрифта</string>
     <string name="settings_chat">Чат</string>
-    <string name="settings_density">Плотность сообщений</string>
+    <string name="settings_density">Интервал между сообщениями</string>
     <string name="settings_density_compact">Плотно</string>
     <string name="settings_density_normal">Обычно</string>
     <string name="settings_density_relaxed">Свободно</string>
-    <string name="settings_name_style">Стиль имени</string>
+    <string name="settings_name_style">Как показывать автора</string>
     <string name="settings_name_display">Имя</string>
     <string name="settings_name_login">Логин</string>
-    <string name="settings_name_both">Оба</string>
+    <string name="settings_name_both">Имя и логин</string>
     <string name="settings_show_avatars">Показывать аватары</string>
     <string name="settings_show_badges">Показывать значки</string>
-    <string name="settings_show_timestamps">Показывать время</string>
+    <string name="settings_show_timestamps">Показывать время отправки</string>
     <string name="settings_wrap_messages">Переносить длинные сообщения</string>
     <string name="settings_show_deleted_content">Показывать текст удалённых сообщений</string>
-    <string name="settings_show_system_messages">Показывать системные сообщения</string>
+    <string name="settings_show_system_messages">Системные сообщения в чате</string>
     <string name="settings_auto_scroll">Автопрокрутка новых сообщений</string>
     <string name="settings_repeat_collapse">Сворачивать повторы сообщений</string>
     <string name="settings_media">Эмоуты и медиа</string>
-    <string name="settings_animate_emotes">Анимировать эмоуты</string>
-    <string name="settings_emote_size">Размер emotes</string>
+    <string name="settings_animate_emotes">Анимировать эмоуты и GIF</string>
+    <string name="settings_emote_size">Размер эмоутов</string>
     <string name="settings_bttv">Эмоуты BetterTTV</string>
     <string name="settings_ffz">Эмоуты FrankerFaceZ</string>
     <string name="settings_7tv">Эмоуты 7TV</string>
     <string name="settings_composer">Поле ввода</string>
     <string name="settings_send_on_enter">Отправлять по Enter</string>
-    <string name="settings_composer_emote_images">Показывать изображения эмоутов в подсказках</string>
+    <string name="settings_composer_emote_images">Показывать эмоуты в поле ввода</string>
     <string name="settings_reply_notifications">Уведомления об ответах</string>
     <string name="settings_automod_notifications">Уведомления AutoMod</string>
     <string name="settings_history">История</string>
@@ -104,7 +104,7 @@
     <string name="chat_modes_subscribers">Только подписчики</string>
     <string name="chat_modes_followers">Только фолловеры</string>
     <string name="chat_modes_follower_minutes">Минимальный срок подписки, минут</string>
-    <string name="chat_modes_emote_only">Только emotes</string>
+    <string name="chat_modes_emote_only">Только эмоуты</string>
     <string name="chat_modes_unique">Уникальный чат</string>
     <string name="chat_modes_apply">Применить</string>
     <string name="chat_modes_clear">Очистить весь чат</string>
@@ -120,7 +120,7 @@
     <string name="chat_retry">Повторить</string>
     <string name="chat_actions_title">Действия с сообщением</string>
     <string name="chat_action_reply">Ответить</string>
-    <string name="chat_action_thread">Тред</string>
+    <string name="chat_action_thread">Открыть ветку ответов</string>
     <string name="chat_action_copy">Копировать сообщение</string>
     <string name="chat_action_user">Карточка пользователя</string>
     <string name="chat_action_delete">Удалить сообщение</string>
@@ -129,8 +129,8 @@
     <string name="chat_pinned_message">Закреплённое сообщение</string>
     <string name="chat_pinned_by">Закрепил: %1$s</string>
     <string name="chat_pinned_unpin">Открепить</string>
-    <string name="chat_thread_title">Тред</string>
-    <string name="chat_thread_empty">Ответы в этом треде пока не загружены.</string>
+    <string name="chat_thread_title">Ветка ответов</string>
+    <string name="chat_thread_empty">Ответы в этой ветке пока не загружены.</string>
     <string name="chat_write_scope_required">Чтобы отправлять сообщения, нужно войти заново.</string>
     <string name="chat_message_too_long">Сообщение слишком длинное (%1$d/500).</string>
     <string name="chat_status_connected">чат подключён</string>
@@ -202,4 +202,15 @@
     <string name="user_card_deleted_message">[сообщение удалено]</string>
     <string name="user_card_open_twitch">Открыть Twitch</string>
     <string name="user_card_close">Закрыть</string>
+    <string name="chat_preview_title">Пример чата</string>
+    <string name="chat_preview_hello">Всем привет!</string>
+    <string name="chat_preview_reply">привет!</string>
+    <string-array name="mention_color_names">
+        <item>Золотой</item>
+        <item>Фиолетовый</item>
+        <item>Голубой</item>
+        <item>Зелёный</item>
+        <item>Оранжевый</item>
+        <item>Красный</item>
+    </string-array>
 </resources>

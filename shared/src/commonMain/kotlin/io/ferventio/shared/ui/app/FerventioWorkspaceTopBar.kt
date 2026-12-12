@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -57,13 +59,12 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * Compact workspace chrome shared by signed-in and anonymous iOS flows.
  *
- * Its dimensions intentionally mirror the Android workspace bar so moving between platforms does
- * not change the product hierarchy or density.
+ * Only display transport status once a channel exists.
  */
 @Composable
 internal fun FerventioWorkspaceTopBar(
     title: String,
-    connectionStatus: ConnectionStatus,
+    connectionStatus: ConnectionStatus?,
     mentionUnreadCount: Int,
     onOpenChannels: () -> Unit,
     onOpenSearch: (() -> Unit)?,
@@ -81,19 +82,19 @@ internal fun FerventioWorkspaceTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .height(46.dp),
+            .heightIn(min = 56.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
                 onClick = onOpenChannels,
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(46.dp),
             ) {
                 Icon(
                     Icons.Default.Menu,
@@ -104,7 +105,9 @@ internal fun FerventioWorkspaceTopBar(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onOpenChannels)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
             ) {
                 Text(
@@ -114,7 +117,7 @@ internal fun FerventioWorkspaceTopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (connectionStatus != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         modifier = Modifier.size(6.dp),
                         shape = MaterialTheme.shapes.extraLarge,
@@ -135,10 +138,15 @@ internal fun FerventioWorkspaceTopBar(
                 }
             }
 
+            if (connectionStatus == null) {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = stringResource(Res.string.settings_open))
+                }
+            }
             onOpenSearch?.let { action ->
                 IconButton(
                     onClick = action,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(46.dp),
                 ) {
                     Icon(
                         Icons.Default.Search,
@@ -150,7 +158,7 @@ internal fun FerventioWorkspaceTopBar(
             onOpenUsers?.let { action ->
                 IconButton(
                     onClick = action,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(46.dp),
                 ) {
                     Icon(
                         Icons.Default.People,
@@ -162,7 +170,7 @@ internal fun FerventioWorkspaceTopBar(
             onOpenModes?.let { action ->
                 IconButton(
                     onClick = action,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(46.dp),
                 ) {
                     Icon(
                         Icons.Default.Tune,
@@ -174,12 +182,17 @@ internal fun FerventioWorkspaceTopBar(
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(46.dp),
                 ) {
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = stringResource(Res.string.workspace_more),
                     )
+                }
+                if (mentionUnreadCount > 0) {
+                    Badge(modifier = Modifier.align(Alignment.TopEnd)) {
+                        Text(mentionUnreadCount.coerceAtMost(999).toString())
+                    }
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
@@ -214,13 +227,15 @@ internal fun FerventioWorkspaceTopBar(
                             },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.settings_open)) },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenSettings()
-                        },
-                    )
+                    if (connectionStatus != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.settings_open)) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSettings()
+                            },
+                        )
+                    }
                     if (accountActionLabel != null && onAccountAction != null) {
                         DropdownMenuItem(
                             text = { Text(accountActionLabel) },

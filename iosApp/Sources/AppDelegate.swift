@@ -59,7 +59,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         do {
             pushBackendRegistrationRuntimeBridge = try PushBackendRegistrationRuntimeBridge.live(
                 stateHolder: runtimeState.pushRegistration,
-                workspaceState: runtimeState.workspace
+                workspaceState: runtimeState.workspace,
+                settingsState: runtimeState.settings
             )
         } catch {
             runtimeState.pushRegistration.markBackendRegistrationFailed(
@@ -134,7 +135,28 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        guard let payload = PushNotificationNavigationPayload(
+            userInfo: notification.request.content.userInfo
+        ) else {
+            return [.banner, .list, .sound]
+        }
+        let enabled = await MainActor.run { [self] in
+            guard acceptsPush(payload) else { return false }
+            guard let type = payload.type else { return true }
+            return PushNotificationPolicy().isEnabled(
+                preferences: runtimeState.settings.preferences,
+                ruleId: type,
+                channelId: payload.channelID,
+                nowEpochMillis: Int64(Date().timeIntervalSince1970 * 1_000)
+            )
+        }
+        return enabled ? [.banner, .list, .sound] : []
+    }
+
+    private func acceptsPush(_ payload: PushNotificationNavigationPayload) -> Bool {
+        runtimeState.acceptsPush(
+            type: payload.type, destination: payload.destination, channelId: payload.channelID
+        )
     }
 
     nonisolated func userNotificationCenter(
@@ -147,6 +169,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             return
         }
         await MainActor.run {
+            // A cold launch resolves navigation once the workspace has loaded.
+            if runtimeState.workspace.isReadyForPushRegistration && !acceptsPush(payload) { return }
             pushNavigationBridge.handle(payload)
         }
     }
@@ -483,6 +507,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                 authentication: authentication,
                 preferences: preferences
             )
+            await synchronizePushBackendRegistration()
         }
     }
 

@@ -1,4 +1,8 @@
 <resources>
-    <string name="workspace_anonymous_no_channels_summary">Add a Twitch channel from the menu to read chat without signing in.</string>
+    <string name="workspace_anonymous_no_channels_summary">Read chat as a guest. Sign in with Twitch to send messages and moderate.</string>
     <string name="chat_read_only_sign_in_to_send">Read-only mode. Sign in with Twitch to send messages.</string>
+    <string name="workspace_welcome">Open a Twitch chat</string>
+    <string name="workspace_invalid_login">Enter a Twitch login or channel link</string>
+    <string name="auth_failed_retry">Sign-in failed. Please try again.</string>
+    <string name="chat_guest_send">Sign in with Twitch to chat</string>
 </resources>

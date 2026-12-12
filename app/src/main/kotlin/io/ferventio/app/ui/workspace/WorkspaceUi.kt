@@ -1,6 +1,7 @@
 package io.ferventio.app.ui
 
 import androidx.activity.compose.BackHandler
+import io.ferventio.shared.ui.app.WorkspaceWelcome
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -37,6 +38,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Menu
@@ -256,18 +258,28 @@ private fun ChatsWorkspaceScreen(
         drawerScope.launch { drawerState.open() }
     }
     val activeTab = state.workspaceLayout.activeTab
-    val activeSplitId = activeTab?.activeSplitId
-    val activeChannelId = activeTab
-        ?.splits
-        ?.firstOrNull { split -> split.id == activeSplitId }
-        ?.channelId
-        ?: state.selectedChannelId
-    val activeChannel = state.channels.firstOrNull { channel -> channel.id == activeChannelId }
-    val selectedChannel = state.selectedChannel
-    val selectedTitle = activeChannel?.let { channel ->
-        state.channelTabTitles[channel.id]?.takeIf(String::isNotBlank) ?: channel.displayName
-    } ?: "Чаты"
-    val selectedAttention = activeChannelId?.let(state.channelAttention::get)
+    val activeChannelId = remember(activeTab, state.selectedChannelId) {
+        val activeSplitId = activeTab?.activeSplitId
+        activeTab
+            ?.splits
+            ?.firstOrNull { split -> split.id == activeSplitId }
+            ?.channelId
+            ?: state.selectedChannelId
+    }
+    val activeChannel = remember(state.channels, activeChannelId) {
+        state.channels.firstOrNull { channel -> channel.id == activeChannelId }
+    }
+    val selectedChannel = remember(state.channels, state.selectedChannelId) {
+        state.channels.firstOrNull { channel -> channel.id == state.selectedChannelId }
+    }
+    val selectedTitle = remember(activeChannel, state.channelTabTitles) {
+        activeChannel?.let { channel ->
+            state.channelTabTitles[channel.id]?.takeIf(String::isNotBlank) ?: channel.displayName
+        } ?: "Чаты"
+    }
+    val selectedAttention = remember(activeChannelId, state.channelAttention) {
+        activeChannelId?.let(state.channelAttention::get)
+    }
 
     BackHandler(enabled = drawerState.isOpen) {
         drawerScope.launch { drawerState.close() }
@@ -313,26 +325,26 @@ private fun ChatsWorkspaceScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .height(46.dp),
+                        .heightIn(min = 56.dp),
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp,
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 4.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
                             onClick = openChannelDrawer,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(Icons.Default.Menu, contentDescription = localizedString("Каналы"))
                         }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
                                 .combinedClickable(
                                     onClick = openChannelDrawer,
                                     onLongClick = {
@@ -358,7 +370,7 @@ private fun ChatsWorkspaceScreen(
                                     Badge { VerbatimText(compactCount(selectedAttention?.unreadCount ?: 0)) }
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedChannel != null) Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     modifier = Modifier.size(6.dp),
                                     shape = MaterialTheme.shapes.extraLarge,
@@ -387,29 +399,32 @@ private fun ChatsWorkspaceScreen(
                         }
                         val canModerateSelected = activeChannelId
                             ?.let(state.moderatedChannelIds::contains) == true
-                        IconButton(
-                            onClick = {
-                                hideKeyboard()
-                                onOpenSearch(activeChannelId)
-                            },
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = workspaceStrings.string(R.string.ferventio_workspace_search_chat),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (activeChannel != null) {
+                        if (activeChannel == null) {
+                            IconButton(onClick = onOpenSettings) {
+                                Icon(Icons.Default.Settings, contentDescription = localizedString("Настройки"))
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    hideKeyboard()
+                                    onOpenSearch(activeChannelId)
+                                },
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = workspaceStrings.string(R.string.ferventio_workspace_search_chat),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
                                     hideKeyboard()
                                     showChatUsers = true
-                                }
-                            },
-                            enabled = activeChannel != null,
-                            modifier = Modifier.size(38.dp),
-                        ) {
-                            Icon(Icons.Default.People, contentDescription = localizedString("Пользователи чата"))
+                                },
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Icon(Icons.Default.People, contentDescription = localizedString("Пользователи чата"))
+                            }
                         }
                         if (canModerateSelected) {
                             IconButton(
@@ -418,7 +433,7 @@ private fun ChatsWorkspaceScreen(
                                     controller.selectModerationChannel(activeChannelId)
                                     showChatModes = true
                                 },
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(44.dp),
                             ) {
                                 Icon(Icons.Default.Tune, contentDescription = localizedString("Режимы чата"))
                             }
@@ -429,7 +444,7 @@ private fun ChatsWorkspaceScreen(
                                     hideKeyboard()
                                     showMainMenu = true
                                 },
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(44.dp),
                             ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = localizedString("Меню"))
                             }
@@ -459,13 +474,15 @@ private fun ChatsWorkspaceScreen(
                                         showActionSearch = true
                                     },
                                 )
-                                DropdownMenuItem(
-                                    text = { LocalizedText("Настройки") },
-                                    onClick = {
-                                        showMainMenu = false
-                                        onOpenSettings()
-                                    },
-                                )
+                                if (activeChannel != null) {
+                                    DropdownMenuItem(
+                                        text = { LocalizedText("Настройки") },
+                                        onClick = {
+                                            showMainMenu = false
+                                            onOpenSettings()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -480,17 +497,20 @@ private fun ChatsWorkspaceScreen(
                     .imePadding(),
             ) {
                 if (state.channels.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            LocalizedText("Пока нет каналов", style = MaterialTheme.typography.headlineSmall)
-                            Spacer(Modifier.height(12.dp))
-                            OutlinedButton(onClick = { showAddChannel = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                LocalizedText("Добавить канал")
-                            }
-                        }
-                    }
+                    WorkspaceWelcome(
+                        title = workspaceStrings.string(R.string.workspace_welcome),
+                        summary = workspaceStrings.string(
+                            if (state.session == null) R.string.workspace_guest_summary
+                            else R.string.workspace_account_summary,
+                        ),
+                        addLabel = localizedString("Добавить канал"),
+                        signInLabel = workspaceStrings.string(R.string.workspace_sign_in),
+                        onAdd = { showAddChannel = true },
+                        onAuthenticate = if (state.session == null && !state.isAuthorizing) {
+                            { controller.startServerAuthorization() }
+                        } else null,
+                        busy = state.isChannelsLoading || state.isAuthorizing,
+                    )
                 } else {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val useWideLayout =
@@ -519,6 +539,7 @@ private fun ChatsWorkspaceScreen(
 
     if (showAddChannel) {
         AddChannelDialog(
+            appLanguage = state.appLanguage,
             onDismiss = { showAddChannel = false },
             onAdd = { login ->
                 controller.addChannel(login)
@@ -540,8 +561,9 @@ private fun ChatsWorkspaceScreen(
                     action.id == "navigation:reconnect" -> controller.reconnectEventSub()
                     action.id.startsWith("channel:") -> {
                         val channelId = action.id.substringAfter("channel:")
-                        if (activeSplitId != null && (currentTab?.splits?.size ?: 0) > 1) {
-                            controller.setChatSplitChannel(activeSplitId, channelId)
+                        val currentActiveSplitId = currentTab?.activeSplitId
+                        if (currentActiveSplitId != null && (currentTab.splits.size > 1)) {
+                            controller.setChatSplitChannel(currentActiveSplitId, channelId)
                         } else {
                             controller.selectChannel(channelId)
                         }

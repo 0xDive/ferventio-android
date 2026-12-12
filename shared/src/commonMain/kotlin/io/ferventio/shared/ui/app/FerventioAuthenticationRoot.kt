@@ -94,6 +94,7 @@ fun FerventioAuthenticationRoot(
                 FerventioModeratedChatScreen(
                     channel = channel,
                     moderatorChannelIds = emptySet(),
+                    onAuthenticate = onAuthenticate,
                     filterQuery = filterQuery,
                     modifier = contentModifier,
                 )

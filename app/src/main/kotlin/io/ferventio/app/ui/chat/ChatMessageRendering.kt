@@ -1,5 +1,7 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.chat.appendChatText
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -363,6 +365,7 @@ internal fun buildChatLine(
         if (!useFragments) {
             appendChatTextWithLinks(
                 value = shownText,
+                mentionColor = safeMentionColor,
                 textStyle = SpanStyle(color = safeTextColor, fontStyle = bodyFontStyle),
                 linkStyle = SpanStyle(
                     color = safeAccentColor,
@@ -403,6 +406,7 @@ internal fun buildChatLine(
                 when (fragment) {
                     is ChatFragment.Text -> appendChatTextWithLinks(
                         value = fragment.text,
+                        mentionColor = safeMentionColor,
                         textStyle = textStyle,
                         linkStyle = linkStyle,
                         linkRanges = linkRanges,
@@ -447,6 +451,7 @@ internal fun AnnotatedString.Builder.appendChatTextWithLinks(
     linkStyle: SpanStyle,
     linkRanges: MutableList<ChatLinkTextRange>,
     fallbackUrl: String? = null,
+    mentionColor: Color? = null,
 ) {
     val matches = ChatLinkParser.findAll(value)
     if (matches.isEmpty()) {
@@ -456,14 +461,14 @@ internal fun AnnotatedString.Builder.appendChatTextWithLinks(
             withStyle(linkStyle) { append(value) }
             linkRanges += ChatLinkTextRange(start until length, normalizedFallback)
         } else {
-            withStyle(textStyle) { append(value) }
+            withStyle(textStyle) { appendChatText(value, mentionColor) }
         }
         return
     }
     var cursor = 0
     matches.forEach { match ->
         if (match.start > cursor) {
-            withStyle(textStyle) { append(value.substring(cursor, match.start)) }
+            withStyle(textStyle) { appendChatText(value.substring(cursor, match.start), mentionColor) }
         }
         val start = length
         withStyle(linkStyle) { append(value.substring(match.start, match.endExclusive)) }
@@ -471,7 +476,7 @@ internal fun AnnotatedString.Builder.appendChatTextWithLinks(
         cursor = match.endExclusive
     }
     if (cursor < value.length) {
-        withStyle(textStyle) { append(value.substring(cursor)) }
+        withStyle(textStyle) { appendChatText(value.substring(cursor), mentionColor) }
     }
 }
 

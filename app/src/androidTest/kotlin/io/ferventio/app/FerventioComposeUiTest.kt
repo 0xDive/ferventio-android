@@ -2,6 +2,7 @@ package io.ferventio.app
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,6 +17,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.ferventio.app.crash.CrashReporter
 import io.ferventio.app.data.SecureTokenStore
 import io.ferventio.app.data.SettingsStore
+import io.ferventio.app.domain.ChatNameStyle
+import io.ferventio.app.domain.MentionColors
 import io.ferventio.app.domain.FerventioUiState
 import io.ferventio.app.ui.ADD_CHANNEL_CONFIRM_TEST_TAG
 import io.ferventio.app.ui.ADD_CHANNEL_INPUT_TEST_TAG
@@ -56,7 +59,7 @@ class FerventioComposeUiTest {
 
     @Test
     fun emptyStateValidatesAddChannelDialogAndAddsNormalizedChannel() {
-        composeRule.onNodeWithText("Пока нет каналов").assertIsDisplayed()
+        composeRule.onNodeWithText("Откройте чат Twitch").assertIsDisplayed()
         composeRule.onNodeWithText("Добавить канал").performClick()
 
         composeRule.onNodeWithTag(ADD_CHANNEL_INPUT_TEST_TAG).assertIsDisplayed()
@@ -64,22 +67,42 @@ class FerventioComposeUiTest {
         composeRule.onNodeWithTag(ADD_CHANNEL_INPUT_TEST_TAG).assertIsDisplayed()
 
         composeRule.onNodeWithTag(ADD_CHANNEL_INPUT_TEST_TAG)
-            .performTextInput(" #TwitchDev ")
+            .performTextInput(" https://twitch.tv/TwitchDev ")
         composeRule.onNodeWithTag(ADD_CHANNEL_CONFIRM_TEST_TAG).performClick()
 
         composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MILLIS) {
             controller.state.value.channels.singleOrNull()?.login == "twitchdev"
         }
         composeRule.onNodeWithTag(ADD_CHANNEL_INPUT_TEST_TAG).assertDoesNotExist()
-        composeRule.onNodeWithText("Пока нет каналов").assertDoesNotExist()
+        composeRule.onNodeWithText("Откройте чат Twitch").assertDoesNotExist()
         assertEquals("irc:twitchdev", controller.state.value.channels.single().id)
+    }
+
+    @Test
+    fun appearanceUpdatesPreviewAndPersistsChoicesAtLargeScale() {
+        openSettings()
+        openSettingsPage("Сообщения и внешний вид")
+        val list = composeRule.onNodeWithTag(SETTINGS_PAGE_LIST_TEST_TAG)
+        composeRule.onNodeWithText("130%").performClick()
+        list.performScrollToNode(hasText("Имя и логин"))
+        composeRule.onNodeWithText("Имя и логин").performClick()
+        list.performScrollToNode(hasContentDescription("Голубой"))
+        composeRule.onNodeWithContentDescription("Голубой").performClick()
+        list.performScrollToNode(hasText("Mira (mira_tv)", substring = true))
+        composeRule.onNodeWithText("Mira (mira_tv)", substring = true).assertIsDisplayed()
+        val settings = SettingsStore(context)
+        composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MILLIS) {
+            settings.fontScalePercent == 130 &&
+                settings.chatNameStyle == ChatNameStyle.DISPLAY_AND_LOGIN &&
+                settings.mentionColorArgb == MentionColors.presets[2]
+        }
     }
 
     @Test
     fun appearancePageExposesPersistentSystemMessagesToggle() {
         openSettings()
 
-        openSettingsPage("Сообщения и оформление")
+        openSettingsPage("Сообщения и внешний вид")
 
         composeRule.onNodeWithTag(SETTINGS_PAGE_LIST_TEST_TAG)
             .performScrollToNode(hasText("Системные сообщения в чате"))
@@ -172,7 +195,7 @@ class FerventioComposeUiTest {
                 .performScrollToNode(hasText("4. Передача третьим сторонам"))
             composeRule.onNodeWithText("4. Передача третьим сторонам").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Назад").performClick()
-            openSettingsPage("О приложении")
+            composeRule.onNodeWithText("О приложении").assertIsDisplayed()
         } else {
             composeRule.onNodeWithText("Политика конфиденциальности").assertDoesNotExist()
             composeRule.onNodeWithText("Открыть опубликованную web-версию").assertDoesNotExist()
@@ -209,8 +232,7 @@ class FerventioComposeUiTest {
     }
 
     private fun openSettings() {
-        composeRule.onNodeWithContentDescription("Меню").performClick()
-        composeRule.onNodeWithText("Настройки").performClick()
+        composeRule.onNodeWithContentDescription("Настройки").performClick()
         composeRule.waitUntil(timeoutMillis = STATE_TIMEOUT_MILLIS) {
             runCatching {
                 composeRule.onNodeWithTag(SETTINGS_HOME_LIST_TEST_TAG).fetchSemanticsNode()

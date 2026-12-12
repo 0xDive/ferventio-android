@@ -1,11 +1,15 @@
 package io.ferventio.shared.ui.app
 
+import kotlin.time.Clock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -71,7 +75,11 @@ import androidx.compose.ui.unit.dp
 import io.ferventio.app.domain.AppLanguage
 import io.ferventio.app.domain.AppThemeMode
 import io.ferventio.app.domain.ChatNameStyle
+import io.ferventio.app.domain.ChatChannel
 import io.ferventio.app.domain.MentionColors
+import io.ferventio.app.domain.NotificationEventType
+import io.ferventio.app.domain.NotificationMuteRemainingUnit
+import io.ferventio.app.domain.notificationMuteRemaining
 import io.ferventio.app.domain.MessageDensity
 import io.ferventio.app.domain.HighlightRule
 import io.ferventio.app.domain.IgnoreRule
@@ -84,6 +92,7 @@ import io.ferventio.shared.settings.SharedAppPreferences
 import io.ferventio.shared.settings.SharedAppSettingsStateHolder
 import io.ferventio.shared.settings.SharedSettingsSaveStatus
 import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 
 private enum class SharedSettingsPage {
@@ -209,7 +218,7 @@ internal fun FerventioSettingsSheet(
                 .fillMaxSize()
                 .padding(padding)
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(androidx.compose.runtime.key(page) { rememberScrollState() })
                 .padding(
                     start = horizontalPadding,
                     top = topPadding,
@@ -219,7 +228,7 @@ internal fun FerventioSettingsSheet(
         ) {
             when (page) {
                 SharedSettingsPage.ROOT -> {
-                    if (accountActions.accountManagementAvailable) {
+                    if (accountActions.accountManagementAvailable && runtime.authentication.state.authentication != null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -256,6 +265,7 @@ internal fun FerventioSettingsSheet(
                 )
                 SharedSettingsPage.NOTIFICATIONS -> NotificationsSettingsPage(
                     preferences = state.preferences,
+                    channels = runtime.workspace.channels,
                     notificationAction = notificationAction,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onOpenNotificationSettings = onOpenNotificationSettings,
@@ -397,7 +407,7 @@ private fun SettingsHome(
     aboutInfo: FerventioAboutInfo,
     onOpen: (SharedSettingsPage) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         SettingsHomeGroup(stringResource(Res.string.settings_home_chat_group)) {
             SettingsMenuRow(
                 icon = Icons.AutoMirrored.Filled.Chat,
@@ -462,7 +472,7 @@ private fun SettingsHome(
             SettingsMenuRow(
                 icon = Icons.Default.DeleteSweep,
                 title = stringResource(Res.string.image_cache_title),
-                summary = stringResource(Res.string.image_cache_summary),
+                summary = stringResource(Res.string.settings_cache_summary),
                 onClick = { onOpen(SharedSettingsPage.IMAGE_CACHE) },
             )
             SettingsGroupDivider()
@@ -500,7 +510,7 @@ private fun SettingsHome(
 }
 
 @Composable
-private fun SettingsHomeGroup(
+fun SettingsHomeGroup(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -517,7 +527,7 @@ private fun SettingsHomeGroup(
         )
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 1.dp,
@@ -530,15 +540,15 @@ private fun SettingsHomeGroup(
 }
 
 @Composable
-private fun SettingsGroupDivider() {
+fun SettingsGroupDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 58.dp),
+        modifier = Modifier.padding(start = 62.dp),
         color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
 
 @Composable
-private fun SettingsMenuRow(
+fun SettingsMenuRow(
     icon: ImageVector,
     title: String,
     summary: String? = null,
@@ -552,17 +562,19 @@ private fun SettingsMenuRow(
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(25.dp),
-            tint = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            },
-        )
-        Spacer(Modifier.size(14.dp))
+        Surface(
+            modifier = Modifier.size(36.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.padding(7.dp),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (enabled) 1f else 0.45f),
+            )
+        }
+        Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -579,7 +591,7 @@ private fun SettingsMenuRow(
                     text = value,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -840,7 +852,7 @@ private fun AppearanceSettingsPage(
             )
             SettingsChoiceGroup(
                 title = stringResource(Res.string.settings_font_size),
-                options = AppearanceSettingsPresets.FONT_SCALE_PERCENT.map { value -> value to "$value%" },
+                options = (AppearanceSettingsPresets.FONT_SCALE_PERCENT + preferences.fontScalePercent).distinct().sorted().map { value -> value to "$value%" },
                 selected = preferences.fontScalePercent,
                 onSelected = { value -> update { it.copy(fontScalePercent = value) } },
             )
@@ -869,6 +881,26 @@ private fun AppearanceSettingsPage(
                 selected = preferences.nameStyle,
                 onSelected = { value -> update { it.copy(nameStyle = value) } },
             )
+            Text(
+                text = stringResource(Res.string.settings_mention_color),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            ChatColorPicker(
+                labels = stringArrayResource(Res.array.mention_color_names),
+                selected = preferences.mentionColorArgb,
+                onSelected = { value -> update { it.copy(mentionColorArgb = value) } },
+            )
+            ChatStylePreview(
+                title = stringResource(Res.string.chat_preview_title),
+                greeting = stringResource(Res.string.chat_preview_hello),
+                response = stringResource(Res.string.chat_preview_reply),
+                nameStyle = preferences.nameStyle,
+                density = preferences.messageDensity,
+                timestamps = preferences.showTimestamps,
+                mentionArgb = preferences.mentionColorArgb,
+            )
             SettingsSwitchRow(
                 label = stringResource(Res.string.settings_wrap_messages),
                 checked = preferences.wrapMessageLines,
@@ -883,16 +915,6 @@ private fun AppearanceSettingsPage(
                 label = stringResource(Res.string.settings_repeat_collapse),
                 checked = preferences.repeatCollapseEnabled,
                 onCheckedChange = { value -> update { it.copy(repeatCollapseEnabled = value) } },
-            )
-            Text(
-                text = stringResource(Res.string.settings_mention_color),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            SettingsMentionColorPicker(
-                selectedArgb = preferences.mentionColorArgb,
-                onSelected = { value -> update { it.copy(mentionColorArgb = value) } },
             )
             SettingsSwitchRow(
                 label = stringResource(Res.string.settings_show_avatars),
@@ -946,7 +968,7 @@ private fun AppearanceSettingsPage(
             )
             SettingsChoiceGroup(
                 title = stringResource(Res.string.settings_emote_size),
-                options = AppearanceSettingsPresets.EMOTE_SCALE_PERCENT.map { value -> value to "$value%" },
+                options = (AppearanceSettingsPresets.EMOTE_SCALE_PERCENT + preferences.emoteScalePercent).distinct().sorted().map { value -> value to "$value%" },
                 selected = preferences.emoteScalePercent,
                 onSelected = { value -> update { it.copy(emoteScalePercent = value) } },
             )
@@ -979,24 +1001,317 @@ private fun ChatBehaviorSettingsPage(
 @Composable
 private fun NotificationsSettingsPage(
     preferences: SharedAppPreferences,
+    channels: List<ChatChannel>,
     notificationAction: NotificationPermissionAction,
     onRequestNotificationPermission: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     update: ((SharedAppPreferences) -> SharedAppPreferences) -> Unit,
 ) {
+    var expandedChannelId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(preferences.notificationPreferences) {
+        val cleaned = preferences.notificationPreferences.clearExpiredChannelMutes(
+            nowEpochMillis = Clock.System.now().toEpochMilliseconds(),
+        )
+        if (cleaned !== preferences.notificationPreferences) {
+            update { current -> current.copy(notificationPreferences = cleaned) }
+        }
+    }
+
+    fun legacyDefault(ruleId: String): Boolean = when (ruleId) {
+        NotificationEventType.REPLY.ruleId -> preferences.replyNotificationsEnabled
+        NotificationEventType.AUTOMOD_HOLD.ruleId -> preferences.autoModNotificationsEnabled
+        else -> true
+    }
+
+    fun updateGlobalEvent(event: NotificationEventType, enabled: Boolean) {
+        update { current ->
+            val policy = current.notificationPreferences.withGlobalEvent(event.ruleId, enabled)
+            when (event) {
+                NotificationEventType.REPLY -> current.copy(
+                    replyNotificationsEnabled = enabled,
+                    notificationPreferences = policy,
+                )
+                NotificationEventType.AUTOMOD_HOLD -> current.copy(
+                    autoModNotificationsEnabled = enabled,
+                    notificationPreferences = policy,
+                )
+                else -> current.copy(notificationPreferences = policy)
+            }
+        }
+    }
+
     FerventioSettingsSection(
         title = stringResource(Res.string.settings_notifications_section),
     ) {
         SettingsSwitchRow(
-            label = stringResource(Res.string.settings_reply_notifications),
-            checked = preferences.replyNotificationsEnabled,
-            onCheckedChange = { value -> update { it.copy(replyNotificationsEnabled = value) } },
+            label = stringResource(Res.string.notifications_master),
+            checked = preferences.notificationPreferences.enabled,
+            onCheckedChange = { enabled ->
+                update { current ->
+                    current.copy(
+                        notificationPreferences =
+                            current.notificationPreferences.withEnabled(enabled),
+                    )
+                }
+            },
         )
-        SettingsSwitchRow(
-            label = stringResource(Res.string.settings_automod_notifications),
-            checked = preferences.autoModNotificationsEnabled,
-            onCheckedChange = { value -> update { it.copy(autoModNotificationsEnabled = value) } },
+
+        Text(
+            text = stringResource(Res.string.notifications_global_events),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
         )
+        NotificationEventType.entries.forEach { event ->
+            SettingsSwitchRow(
+                label = notificationEventLabel(event),
+                checked = preferences.notificationPreferences.isEnabled(
+                    ruleId = event.ruleId,
+                    legacyDefault = ::legacyDefault,
+                ),
+                onCheckedChange = { enabled -> updateGlobalEvent(event, enabled) },
+            )
+        }
+
+        if (channels.isNotEmpty()) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                text = stringResource(Res.string.notifications_per_channel),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            channels.forEach { channel ->
+                val custom = channel.id in preferences.notificationPreferences.channelOverrides
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "#${channel.displayName}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(Res.string.notifications_custom_channel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = custom,
+                        onCheckedChange = { enabled ->
+                            update { current ->
+                                current.copy(
+                                    notificationPreferences = if (enabled) {
+                                        current.notificationPreferences
+                                            .enableChannelOverrides(channel.id)
+                                    } else {
+                                        current.notificationPreferences
+                                            .clearChannelOverride(channel.id)
+                                    },
+                                )
+                            }
+                            expandedChannelId = if (enabled) {
+                                channel.id
+                            } else {
+                                expandedChannelId.takeUnless { it == channel.id }
+                            }
+                        },
+                    )
+                }
+
+                if (custom) {
+                    val expanded = expandedChannelId == channel.id
+                    TextButton(
+                        onClick = {
+                            expandedChannelId = if (expanded) null else channel.id
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (expanded) {
+                                stringResource(Res.string.notifications_hide_channel)
+                            } else {
+                                stringResource(Res.string.notifications_configure_channel)
+                            },
+                        )
+                    }
+                }
+
+                if (custom && expandedChannelId == channel.id) {
+                    SettingsSwitchRow(
+                        label = stringResource(Res.string.notifications_channel_master),
+                        checked = preferences.notificationPreferences.channelOverrides
+                            .getValue(channel.id)
+                            .enabled,
+                        onCheckedChange = { enabled ->
+                            update { current ->
+                                current.copy(
+                                    notificationPreferences =
+                                        current.notificationPreferences
+                                            .withChannelEnabled(channel.id, enabled),
+                                )
+                            }
+                        },
+                    )
+                    val channelPreferences = preferences.notificationPreferences
+                        .channelOverrides
+                        .getValue(channel.id)
+                    Text(
+                        text = stringResource(Res.string.notifications_mute_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    val remainingMute = notificationMuteRemaining(
+                        mutedUntilEpochMillis = channelPreferences.mutedUntilEpochMillis,
+                        nowEpochMillis = Clock.System.now().toEpochMilliseconds(),
+                    )
+                    val muteHint = if (remainingMute != null) {
+                        val unit = stringResource(
+                            when (remainingMute.unit) {
+                                NotificationMuteRemainingUnit.MINUTES ->
+                                    Res.string.notifications_mute_unit_minutes
+                                NotificationMuteRemainingUnit.HOURS ->
+                                    Res.string.notifications_mute_unit_hours
+                                NotificationMuteRemainingUnit.DAYS ->
+                                    Res.string.notifications_mute_unit_days
+                            },
+                        )
+                        stringResource(
+                            Res.string.notifications_mute_remaining,
+                            remainingMute.value,
+                            unit,
+                        )
+                    } else {
+                        stringResource(Res.string.notifications_mute_hint)
+                    }
+                    Text(
+                        text = muteHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            Res.string.notifications_mute_1h to 60 * 60 * 1_000L,
+                            Res.string.notifications_mute_8h to 8 * 60 * 60 * 1_000L,
+                            Res.string.notifications_mute_1d to 24 * 60 * 60 * 1_000L,
+                        ).forEach { (labelRes, durationMillis) ->
+                            TextButton(
+                                onClick = {
+                                    update { current ->
+                                        current.copy(
+                                            notificationPreferences =
+                                                current.notificationPreferences
+                                                    .withChannelMutedUntil(
+                                                        channelId = channel.id,
+                                                        mutedUntilEpochMillis =
+                                                            Clock.System.now()
+                                                                .toEpochMilliseconds() +
+                                                                durationMillis,
+                                                    ),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(labelRes))
+                            }
+                        }
+                    }
+                    if (channelPreferences.mutedUntilEpochMillis != null) {
+                        TextButton(
+                            onClick = {
+                                update { current ->
+                                    current.copy(
+                                        notificationPreferences =
+                                            current.notificationPreferences
+                                                .withChannelMutedUntil(
+                                                    channelId = channel.id,
+                                                    mutedUntilEpochMillis = null,
+                                                ),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(Res.string.notifications_unmute))
+                        }
+                    }
+                    if (channelPreferences.eventOverrides.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                update { current ->
+                                    current.copy(
+                                        notificationPreferences =
+                                            current.notificationPreferences
+                                                .clearChannelEventOverrides(channel.id),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(Res.string.notifications_use_global_all_events))
+                        }
+                    }
+                    NotificationEventType.entries.forEach { event ->
+                        val overridden = event.ruleId in preferences.notificationPreferences
+                            .channelOverrides
+                            .getValue(channel.id)
+                            .eventOverrides
+                        SettingsSwitchRow(
+                            label = notificationEventLabel(event),
+                            checked = preferences.notificationPreferences.isEnabled(
+                                ruleId = event.ruleId,
+                                channelId = channel.id,
+                                legacyDefault = ::legacyDefault,
+                            ),
+                            onCheckedChange = { enabled ->
+                                update { current ->
+                                    current.copy(
+                                        notificationPreferences =
+                                            current.notificationPreferences.withChannelEvent(
+                                                channelId = channel.id,
+                                                ruleId = event.ruleId,
+                                                value = enabled,
+                                            ),
+                                    )
+                                }
+                            },
+                        )
+                        if (overridden) {
+                            TextButton(
+                                onClick = {
+                                    update { current ->
+                                        current.copy(
+                                            notificationPreferences =
+                                                current.notificationPreferences
+                                                    .clearChannelEventOverride(
+                                                        channelId = channel.id,
+                                                        ruleId = event.ruleId,
+                                                    ),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(Res.string.notifications_use_global))
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(bottom = 4.dp))
+                }
+            }
+        }
+
         TextButton(
             onClick = {
                 when (notificationAction) {
@@ -1018,6 +1333,24 @@ private fun NotificationsSettingsPage(
         }
         FerventioPushSettingsSection()
     }
+}
+
+@Composable
+private fun notificationEventLabel(event: NotificationEventType): String = when (event) {
+    NotificationEventType.MENTION -> stringResource(Res.string.notification_event_mention)
+    NotificationEventType.REPLY -> stringResource(Res.string.notification_event_reply)
+    NotificationEventType.AUTOMOD_HOLD -> stringResource(Res.string.notification_event_automod_hold)
+    NotificationEventType.BAN -> stringResource(Res.string.notification_event_ban)
+    NotificationEventType.TIMEOUT -> stringResource(Res.string.notification_event_timeout)
+    NotificationEventType.HIGHLIGHT -> stringResource(Res.string.notification_event_highlight)
+    NotificationEventType.SELECTED_USER -> stringResource(Res.string.notification_event_selected_user)
+    NotificationEventType.STREAM_ONLINE -> stringResource(Res.string.notification_event_stream_online)
+    NotificationEventType.TITLE_CHANGE -> stringResource(Res.string.notification_event_title_change)
+    NotificationEventType.GAME_CHANGE -> stringResource(Res.string.notification_event_game_change)
+    NotificationEventType.RAID -> stringResource(Res.string.notification_event_raid)
+    NotificationEventType.REWARD -> stringResource(Res.string.notification_event_reward)
+    NotificationEventType.SUBSCRIPTION -> stringResource(Res.string.notification_event_subscription)
+    NotificationEventType.MODERATION_ACTION -> stringResource(Res.string.notification_event_moderation_action)
 }
 
 @Composable
@@ -1132,7 +1465,6 @@ private fun SettingsSectionTitle(text: String) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SettingsChoiceGroup(
     title: String,
@@ -1140,63 +1472,16 @@ private fun <T> SettingsChoiceGroup(
     selected: T,
     onSelected: (T) -> Unit,
 ) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold,
-    )
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        options.forEach { (value, label) ->
-            val buttonModifier = Modifier
-                .widthIn(min = 84.dp)
-                .heightIn(min = 48.dp)
-            if (value == selected) {
-                FilledTonalButton(onClick = { onSelected(value) }, modifier = buttonModifier) {
-                    Text(label, maxLines = 1)
-                }
-            } else {
-                OutlinedButton(onClick = { onSelected(value) }, modifier = buttonModifier) {
-                    Text(label, maxLines = 1)
-                }
-            }
-        }
-    }
+    Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    SettingsSegments(options, selected, onSelected)
 }
 
 @Composable
-private fun SettingsMentionColorPicker(selectedArgb: Long, onSelected: (Long) -> Unit) {
+fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MentionColors.presets.forEach { argb ->
-            val selected = argb == selectedArgb
-            Surface(
-                modifier = Modifier.size(if (selected) 36.dp else 32.dp).clickable { onSelected(argb) },
-                shape = MaterialTheme.shapes.extraLarge,
-                color = Color(argb.toInt()),
-                border = BorderStroke(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.outline,
-                ),
-            ) {
-                Box(Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1204,6 +1489,6 @@ private fun SettingsSwitchRow(label: String, checked: Boolean, onCheckedChange: 
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

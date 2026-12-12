@@ -18,6 +18,34 @@ import kotlin.test.assertTrue
 
 class TwitchChatSessionRuntimeTest {
     @Test
+    fun sessionOpenedTracksCurrentTransportAndCloseClearsIt() {
+        val state = ChatRuntimeStateHolder()
+        val runtime = runtime(state)
+
+        runtime.onSessionOpened(" session-current ")
+
+        assertEquals("session-current", state.eventSubSessionId)
+        runtime.close()
+        assertEquals(null, state.eventSubSessionId)
+    }
+
+    @Test
+    fun transportLimitErrorSetsStructuredRecoveryState() {
+        val state = ChatRuntimeStateHolder()
+        val runtime = runtime(state)
+
+        runtime.onSocketError(
+            TwitchEventSubSubscriptionException(
+                statusCode = 429,
+                twitchMessage = "number of websocket transports limit exceeded",
+            ),
+        )
+
+        assertTrue(state.eventSubTransportLimitReached)
+        assertTrue(state.connectionErrorMessage.orEmpty().contains("429"))
+    }
+
+    @Test
     fun primaryEnvelopeIsAppendedToSharedChatState() {
         val state = ChatRuntimeStateHolder()
         val runtime = runtime(state)
@@ -78,7 +106,7 @@ class TwitchChatSessionRuntimeTest {
     fun acceptedAutoModHoldEmitsOnePlatformAlert() {
         val state = ChatRuntimeStateHolder()
         val alerts = mutableListOf<AutoModHeldMessage>()
-        val runtime = runtime(state, onAutoModHeld = alerts::add)
+        val runtime = runtime(state, moderated = setOf("channel-1"), onAutoModHeld = alerts::add)
         val hold = TwitchEventSubProtocolParser.parse(
             """
             {
@@ -102,6 +130,12 @@ class TwitchChatSessionRuntimeTest {
             """.trimIndent(),
         )
 
+        val viewer = ChatRuntimeStateHolder()
+        val otherChannelMod = runtime(viewer, moderated = setOf("channel-2"), onAutoModHeld = alerts::add)
+        assertTrue(otherChannelMod.onEnvelope(hold))
+        assertTrue(viewer.autoModQueue.isEmpty())
+        assertTrue(alerts.isEmpty())
+
         assertTrue(runtime.onEnvelope(hold))
         assertEquals(listOf("automod-alert"), alerts.map(AutoModHeldMessage::messageId))
     }
@@ -110,7 +144,7 @@ class TwitchChatSessionRuntimeTest {
     fun terminalAutoModUpdatePreventsDelayedHoldFromResurrectingCard() {
         val state = ChatRuntimeStateHolder()
         val alerts = mutableListOf<AutoModHeldMessage>()
-        val runtime = runtime(state, onAutoModHeld = alerts::add)
+        val runtime = runtime(state, moderated = setOf("channel-1"), onAutoModHeld = alerts::add)
         val update = TwitchEventSubProtocolParser.parse(
             """
             {
@@ -214,10 +248,11 @@ class TwitchChatSessionRuntimeTest {
 
     private fun runtime(
         state: ChatRuntimeStateHolder,
+        moderated: Set<String> = emptySet(),
         onAutoModHeld: (AutoModHeldMessage) -> Unit = {},
     ) = TwitchChatSessionRuntime(
         authentication = authentication(),
-        workspace = WorkspaceRuntimeSnapshot(channels = listOf(channel())),
+        workspace = WorkspaceRuntimeSnapshot(channels = listOf(channel()), moderatorChannelIds = moderated),
         state = state,
         bootstrapCoordinator = TwitchEventSubBootstrapCoordinator { _, _, _ -> Unit },
         onAutoModHeld = onAutoModHeld,

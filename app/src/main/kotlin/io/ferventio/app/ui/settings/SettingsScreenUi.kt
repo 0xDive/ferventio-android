@@ -1,5 +1,10 @@
 package io.ferventio.app.ui
 
+import io.ferventio.shared.ui.app.ChatStylePreview
+import io.ferventio.shared.ui.app.ChatColorPicker
+import io.ferventio.shared.ui.app.FerventioSettingsSection
+import io.ferventio.shared.ui.app.SettingsSwitchRow as AppearanceSwitch
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -224,6 +229,7 @@ import io.ferventio.app.domain.UserCardUiState
 import io.ferventio.app.push.PushCoordinator
 import io.ferventio.app.push.PushStatus
 import io.ferventio.app.push.PushUiState
+import io.ferventio.shared.chat.TwitchEventSubTransportRecoverySnapshot
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -236,6 +242,12 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import androidx.core.graphics.toColorInt
 
+
+private fun compactEventSubSessionId(value: String): String {
+    val normalized = value.trim()
+    if (normalized.length <= 16) return normalized
+    return normalized.take(8) + "…" + normalized.takeLast(6)
+}
 
 internal enum class SettingsPage {
     ROOT,
@@ -308,6 +320,15 @@ internal fun SettingsScreen(
     var confirmClearCrashReports by rememberSaveable { mutableStateOf(false) }
     var confirmRevokeDevice by rememberSaveable { mutableStateOf(false) }
     var confirmRevokeAllSessions by rememberSaveable { mutableStateOf(false) }
+    var confirmEventSubTransportCleanup by rememberSaveable { mutableStateOf(false) }
+    var eventSubTransportSnapshot by remember {
+        mutableStateOf<TwitchEventSubTransportRecoverySnapshot?>(null)
+    }
+    var eventSubTransportBusy by remember { mutableStateOf(false) }
+    var eventSubTransportError by remember { mutableStateOf<String?>(null) }
+    var eventSubTransportCleanupFeedback by remember {
+        mutableStateOf<Pair<Int, Int>?>(null)
+    }
     var userCardTimeoutInput by rememberSaveable { mutableStateOf("") }
     var languageQuery by rememberSaveable { mutableStateOf("") }
     val hideKeyboard = {
@@ -317,6 +338,85 @@ internal fun SettingsScreen(
     val strings = rememberAppStrings(state.appLanguage)
     val resourceStrings = rememberAppResourceStrings(state.appLanguage)
     val diagnosticsCopiedText = localizedString("Диагностика скопирована")
+
+    fun refreshEventSubTransportSessions() {
+        if (eventSubTransportBusy) return
+        eventSubTransportBusy = true
+        eventSubTransportError = null
+        eventSubTransportCleanupFeedback = null
+        uiScope.launch {
+            try {
+                eventSubTransportSnapshot = controller.inspectEventSubTransportSessions()
+            } catch (error: Throwable) {
+                eventSubTransportError = error.message
+                    ?.trim()
+                    ?.takeIf(String::isNotEmpty)
+                    ?: "Не удалось получить EventSub-сессии"
+            } finally {
+                eventSubTransportBusy = false
+            }
+        }
+    }
+
+    fun clearStaleEventSubTransportSessions() {
+        if (eventSubTransportBusy) return
+        confirmEventSubTransportCleanup = false
+        eventSubTransportBusy = true
+        eventSubTransportError = null
+        eventSubTransportCleanupFeedback = null
+        uiScope.launch {
+            try {
+                val result = controller.clearStaleEventSubTransportSessions()
+                eventSubTransportCleanupFeedback =
+                    result.deletedSubscriptionCount to result.targetedSessionIds.size
+                eventSubTransportSnapshot = controller.inspectEventSubTransportSessions()
+            } catch (error: Throwable) {
+                eventSubTransportError = error.message
+                    ?.trim()
+                    ?.takeIf(String::isNotEmpty)
+                    ?: "Не удалось освободить EventSub-слоты"
+            } finally {
+                eventSubTransportBusy = false
+            }
+        }
+    }
+
+    if (confirmEventSubTransportCleanup) {
+        val currentSessionId = controller.currentEventSubSessionIdForDiagnostics()
+        val currentPresent = currentSessionId != null &&
+            eventSubTransportSnapshot?.sessions.orEmpty().any { it.sessionId == currentSessionId }
+        AlertDialog(
+            onDismissRequest = {
+                if (!eventSubTransportBusy) confirmEventSubTransportCleanup = false
+            },
+            title = { LocalizedText("Освободить WebSocket-слоты EventSub?") },
+            text = {
+                LocalizedText(
+                    if (currentPresent) {
+                        "Будут удалены EventSub-подписки других WebSocket-сессий. Другие запущенные экземпляры Ferventio могут потерять EventSub до переподключения."
+                    } else {
+                        "Текущая WebSocket-сессия не имеет активных подписок. Будут удалены все активные WebSocket EventSub-подписки этого Twitch-аккаунта и Client ID."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !eventSubTransportBusy,
+                    onClick = ::clearStaleEventSubTransportSessions,
+                ) {
+                    LocalizedText("Освободить слоты", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !eventSubTransportBusy,
+                    onClick = { confirmEventSubTransportCleanup = false },
+                ) {
+                    LocalizedText("Отмена")
+                }
+            },
+        )
+    }
 
     LaunchedEffect(settingsListDragged) {
         if (settingsListDragged) hideKeyboard()
@@ -355,6 +455,13 @@ internal fun SettingsScreen(
                         }
                     }
                 },
+                actions = {
+                    if (page == SettingsPage.ROOT) {
+                        IconButton(onClick = navigateBack) {
+                            Icon(Icons.Default.Close, contentDescription = localizedString("Закрыть"))
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
@@ -364,20 +471,11 @@ internal fun SettingsScreen(
         when (page) {
             SettingsPage.ROOT -> SettingsHomePage(
                 state = state,
-                pushState = pushState,
                 strings = strings,
                 modifier = Modifier.padding(padding),
                 onOpen = {
                     hideKeyboard()
                     page = it
-                },
-                onLogout = {
-                    if (state.isAuthenticated) {
-                        onBack()
-                        controller.logout()
-                    } else {
-                        page = SettingsPage.ACCOUNT
-                    }
                 },
             )
 
@@ -566,8 +664,8 @@ internal fun SettingsScreen(
 
                     SettingsPage.APPEARANCE -> {
                         item {
-                            SettingsSection("Тема и масштаб") {
-                                LocalizedText("Тема", fontWeight = FontWeight.SemiBold)
+                            FerventioSettingsSection(localizedString("Тема и масштаб")) {
+                                LocalizedText("Тема", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = AppThemeMode.entries,
                                     selected = state.themeMode,
@@ -580,25 +678,18 @@ internal fun SettingsScreen(
                                     },
                                     onSelect = controller::setThemeMode,
                                 )
-                                LocalizedText("Размер шрифта", fontWeight = FontWeight.SemiBold)
+                                LocalizedText("Размер шрифта", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
-                                    values = listOf(85, 100, 115, 130),
+                                    values = (listOf(85, 100, 115, 130) + state.fontScalePercent).distinct().sorted(),
                                     selected = state.fontScalePercent,
                                     label = { "$it%" },
                                     onSelect = controller::setFontScalePercent,
                                 )
-                                if (state.fontScalePercent !in listOf(85, 100, 115, 130)) {
-                                    LocalizedText(
-                                        "Текущий масштаб: ${state.fontScalePercent}%",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
                             }
                         }
                         item {
-                            SettingsSection("Сообщения") {
-                                LocalizedText("Плотность сообщений", fontWeight = FontWeight.SemiBold)
+                            FerventioSettingsSection(localizedString("Сообщения")) {
+                                LocalizedText("Плотность сообщений", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = MessageDensity.entries,
                                     selected = state.messageDensity,
@@ -611,7 +702,7 @@ internal fun SettingsScreen(
                                     },
                                     onSelect = controller::setMessageDensity,
                                 )
-                                LocalizedText("Стиль имени", fontWeight = FontWeight.SemiBold)
+                                LocalizedText("Стиль имени", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = ChatNameStyle.entries,
                                     selected = state.chatNameStyle,
@@ -624,102 +715,88 @@ internal fun SettingsScreen(
                                     },
                                     onSelect = controller::setChatNameStyle,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Переносить длинные сообщения",
-                                    description = "Если выключено, сообщение остаётся в одну строку и сокращается многоточием.",
+                                LocalizedText("Цвет упоминаний", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                ChatColorPicker(
+                                    selected = state.mentionColorArgb,
+                                    labels = resourceStrings.stringArray(R.array.mention_color_names),
+                                    onSelected = controller::setMentionColorArgb,
+                                )
+                                ChatStylePreview(
+                                    title = resourceStrings.string(R.string.chat_preview_title),
+                                    greeting = resourceStrings.string(R.string.chat_preview_hello),
+                                    response = resourceStrings.string(R.string.chat_preview_reply),
+                                    nameStyle = state.chatNameStyle,
+                                    density = state.messageDensity,
+                                    timestamps = state.showTimestamps,
+                                    mentionArgb = state.mentionColorArgb,
+                                )
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_wrap_messages),
                                     checked = state.wrapMessageLines,
                                     onCheckedChange = controller::setWrapMessageLines,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_auto_scroll_new_messages),
-                                    description = resourceStrings.string(R.string.ferventio_auto_scroll_new_messages_summary),
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_auto_scroll),
                                     checked = state.autoScrollEnabled,
                                     onCheckedChange = controller::setAutoScrollEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_repeat_collapse),
-                                    description = resourceStrings.string(R.string.ferventio_repeat_collapse_summary),
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_repeat_collapse),
                                     checked = repeatCollapsePreference.enabled,
                                     onCheckedChange = repeatCollapsePreference::setEnabled,
                                 )
-                                LocalizedText("Цвет упоминаний", fontWeight = FontWeight.SemiBold)
-                                MentionColorPicker(
-                                    selectedArgb = state.mentionColorArgb,
-                                    onSelect = controller::setMentionColorArgb,
-                                )
-                                SettingsSwitchRow(
-                                    title = "Аватары в чате",
-                                    description = "Маленький Twitch-аватар на одной линии с badges и ником.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_avatars),
                                     checked = state.showAvatars,
                                     onCheckedChange = controller::setShowAvatars,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Значки в чате и профиле",
-                                    description = "Показывать Twitch и FrankerFaceZ badges рядом с ником и в карточке пользователя.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_badges),
                                     checked = state.showBadges,
                                     onCheckedChange = controller::setShowBadges,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Время сообщений",
-                                    description = "Показывать локальное время отправки слева.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_timestamps),
                                     checked = state.showTimestamps,
                                     onCheckedChange = controller::setShowTimestamps,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_quick_ban_setting),
-                                    description = resourceStrings.string(R.string.ferventio_quick_ban_setting_summary),
-                                    checked = quickModerationPreference.showBan,
-                                    onCheckedChange = quickModerationPreference::setShowBan,
-                                )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_quick_delete_setting),
-                                    description = resourceStrings.string(R.string.ferventio_quick_delete_setting_summary),
-                                    checked = quickModerationPreference.showDelete,
-                                    onCheckedChange = quickModerationPreference::setShowDelete,
-                                )
-                                SettingsSwitchRow(
-                                    title = "Текст удалённых сообщений",
-                                    description = "Показывать исходный текст полупрозрачным вместо [сообщение удалено].",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_deleted_content),
                                     checked = state.showDeletedMessageContent,
                                     onCheckedChange = controller::setShowDeletedMessageContent,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Системные сообщения в чате",
-                                    description = "Серые строки о банах, таймаутах, удалении сообщений, очистке чата и действиях модераторов.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_show_system_messages),
                                     checked = state.showSystemMessages,
                                     onCheckedChange = controller::setShowSystemMessages,
                                 )
                             }
                         }
                         item {
-                            SettingsSection("Emotes") {
-                                SettingsSwitchRow(
-                                    title = "BetterTTV emotes",
-                                    description = "Загружать глобальные, канальные и shared BetterTTV emotes.",
+                            FerventioSettingsSection(resourceStrings.string(R.string.chat_emote_section)) {
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_bttv),
                                     checked = state.betterTtvEnabled,
                                     onCheckedChange = controller::setBetterTtvEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = "FrankerFaceZ emotes",
-                                    description = "Загружать глобальные и канальные FrankerFaceZ emotes.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_ffz),
                                     checked = state.frankerFaceZEnabled,
                                     onCheckedChange = controller::setFrankerFaceZEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = "7TV emotes",
-                                    description = "Загружать глобальный и канальный набор 7TV.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_7tv),
                                     checked = state.sevenTvEnabled,
                                     onCheckedChange = controller::setSevenTvEnabled,
                                 )
-                                SettingsSwitchRow(
-                                    title = "Анимировать emotes",
-                                    description = "Показывать animated-версии Twitch, BetterTTV, FFZ и 7TV emotes.",
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_animate_emotes),
                                     checked = state.animateEmotes,
                                     onCheckedChange = controller::setAnimateEmotes,
                                 )
-                                LocalizedText("Размер emotes", fontWeight = FontWeight.SemiBold)
+                                LocalizedText("Размер emotes", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
-                                    values = listOf(90, 100, 125, 150),
+                                    values = (listOf(90, 100, 125, 150) + state.emoteScalePercent).distinct().sorted(),
                                     selected = state.emoteScalePercent,
                                     label = { "$it%" },
                                     onSelect = controller::setEmoteScalePercent,
@@ -750,6 +827,18 @@ internal fun SettingsScreen(
                                     },
                                     checked = state.showComposerEmoteImages,
                                     onCheckedChange = controller::setShowComposerEmoteImages,
+                                )
+                                SettingsSwitchRow(
+                                    title = resourceStrings.string(R.string.ferventio_quick_ban_setting),
+                                    description = resourceStrings.string(R.string.ferventio_quick_ban_setting_summary),
+                                    checked = quickModerationPreference.showBan,
+                                    onCheckedChange = quickModerationPreference::setShowBan,
+                                )
+                                SettingsSwitchRow(
+                                    title = resourceStrings.string(R.string.ferventio_quick_delete_setting),
+                                    description = resourceStrings.string(R.string.ferventio_quick_delete_setting_summary),
+                                    checked = quickModerationPreference.showDelete,
+                                    onCheckedChange = quickModerationPreference::setShowDelete,
                                 )
                                 LocalizedText(
                                     "Черновик и история отправленных сообщений сохраняются отдельно для каждого канала. На аппаратной клавиатуре ↑/↓ открывают историю, а Tab выбирает подсказку.",
@@ -1227,76 +1316,13 @@ internal fun SettingsScreen(
                     }
 
                     SettingsPage.NOTIFICATIONS -> item {
-                        SettingsSection("Push-уведомления") {
-                            SettingsSwitchRow(
-                                title = "Уведомлять об ответах",
-                                description = "Показывать уведомление, когда входящее сообщение является reply на ваше сообщение.",
-                                checked = state.replyNotificationsEnabled,
-                                onCheckedChange = controller::setReplyNotificationsEnabled,
-                            )
-                            LocalizedText(pushStatusLabel(pushState), color = pushStatusColor(pushState.status))
-                            LocalizedText(
-                                "Уведомления подключаются автоматически после входа в Twitch. Вводить адрес сервера или отдельно включать push не нужно.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,
-                                        ).apply {
-                                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        },
-                                    )
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Icon(Icons.Default.Notifications, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                LocalizedText("Настройки уведомлений Android")
-                            }
-                            if (pushState.foregroundServiceRequired) {
-                                LocalizedText(
-                                    "FOSS-сборка получает уведомления самостоятельно через постоянное защищённое соединение. Android будет показывать служебное уведомление, пока автономный push включён.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                pushState.lastConnectedAtMillis?.let { timestamp ->
-                                    LocalizedText("Последнее подключение: ${formatPushTime(timestamp)}")
-                                }
-                                pushState.lastHeartbeatAtMillis?.let { timestamp ->
-                                    LocalizedText("Последний heartbeat: ${formatPushTime(timestamp)}")
-                                }
-                                if (pushState.reconnectAttempt > 0) {
-                                    LocalizedText("Попытка переподключения: ${pushState.reconnectAttempt}")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        context.startActivity(
-                                            android.content.Intent(
-                                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
-                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { LocalizedText("Настройки батареи") }
-                            }
-                            if (pushState.enabled) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    OutlinedButton(onClick = onReconnectPush, modifier = Modifier.weight(1f)) {
-                                        LocalizedText("Переподключить")
-                                    }
-                                    OutlinedButton(onClick = onTestPush, modifier = Modifier.weight(1f)) {
-                                        LocalizedText("Отправить тест")
-                                    }
-                                }
-                            }
-                        }
+                        NotificationSettingsContent(
+                            state = state,
+                            controller = controller,
+                            pushState = pushState,
+                            onTestPush = onTestPush,
+                            onReconnectPush = onReconnectPush,
+                        )
                     }
 
                     SettingsPage.ADVANCED -> {
@@ -1327,6 +1353,75 @@ internal fun SettingsScreen(
                                         )
                                     }
                                     state.lastConnectionError?.let { LocalizedText(it, color = MaterialTheme.colorScheme.error) }
+                                    controller.currentEventSubSessionIdForDiagnostics()?.let { sessionId ->
+                                        VerbatimText(
+                                            "Session: " + compactEventSubSessionId(sessionId),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    eventSubTransportSnapshot?.let { snapshot ->
+                                        LocalizedText(
+                                            "Активные WebSocket-сессии: ${snapshot.sessionCount}",
+                                            color = if (snapshot.sessionCount >= 3) {
+                                                MaterialTheme.colorScheme.error
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                        LocalizedText(
+                                            "Активные EventSub-подписки: ${snapshot.subscriptionCount}",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        snapshot.sessions.forEach { session ->
+                                            VerbatimText(
+                                                compactEventSubSessionId(session.sessionId) +
+                                                    " · " + session.subscriptionCount + " subs",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
+                                    if (eventSubTransportBusy) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    }
+                                    eventSubTransportError?.let { error ->
+                                        LocalizedText(error, color = MaterialTheme.colorScheme.error)
+                                    }
+                                    eventSubTransportCleanupFeedback?.let { (subscriptions, sessions) ->
+                                        LocalizedText(
+                                            "Удалено подписок: $subscriptions; WebSocket-сессий: $sessions",
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        enabled = !eventSubTransportBusy,
+                                        onClick = ::refreshEventSubTransportSessions,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        LocalizedText(
+                                            if (eventSubTransportSnapshot == null) {
+                                                "Проверить EventSub-сессии"
+                                            } else {
+                                                "Обновить EventSub-сессии"
+                                            },
+                                        )
+                                    }
+                                    if (eventSubTransportSnapshot?.sessions.orEmpty().any { session ->
+                                            session.sessionId != controller.currentEventSubSessionIdForDiagnostics()
+                                        }
+                                    ) {
+                                        OutlinedButton(
+                                            enabled = !eventSubTransportBusy,
+                                            onClick = { confirmEventSubTransportCleanup = true },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            LocalizedText(
+                                                "Освободить старые EventSub-слоты",
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        }
+                                    }
                                     TextButton(onClick = controller::reconnectEventSub) {
                                         Icon(Icons.Default.Refresh, contentDescription = null)
                                         Spacer(Modifier.width(6.dp))

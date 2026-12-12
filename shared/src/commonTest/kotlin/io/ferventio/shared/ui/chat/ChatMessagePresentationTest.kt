@@ -145,7 +145,7 @@ class ChatMessagePresentationTest {
                     ChatFragment.Gif(
                         text = "party",
                         gifId = "gif-1",
-                        url = "//cdn.example.test/party.gif",
+                        url = "https://cdn.example.test/party.gif",
                     ),
                 ),
                 reply = ReplyContext(
@@ -161,6 +161,26 @@ class ChatMessagePresentationTest {
         assertEquals("first line second line", presentation.reply?.bodyPreview)
         assertEquals(ChatMessageSegmentKind.GIF, presentation.segments.single().kind)
         assertEquals("https://cdn.example.test/party.gif", presentation.segments.single().imageUrl)
+    }
+
+    @Test
+    fun gifKeepsItsUrlForStillFramesButNeverLoadsWhenDeletedOrInvalid() {
+        val url = "https://media4.giphy.com/media/abc/giphy.gif?cid=a%2Bb&ep=v1&ct=g"
+        val gif = ChatFragment.Gif("[Wow]", "abc", url)
+        fun project(fragment: ChatFragment.Gif, deleted: Boolean = false) = projectChatMessage(
+            message = message(fragment.text, listOf(fragment), flags = MessageFlags(isDeleted = deleted)),
+            deletedPlaceholder = "[deleted]",
+            animatedMediaSupported = false,
+        ).segments.single()
+
+        assertEquals(url, project(gif).imageUrl)
+        assertNull(project(gif, deleted = true).imageUrl)
+        assertEquals("[deleted]", project(gif, deleted = true).text)
+        for (invalid in listOf("", "file:///test.gif", "http://example.test/g.gif", "https:///empty")) {
+            val result = project(gif.copy(url = invalid))
+            assertNull(result.imageUrl)
+            assertEquals("[Wow]", result.text)
+        }
     }
 
     @Test
