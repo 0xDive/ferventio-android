@@ -103,16 +103,17 @@ internal fun <K, V> removeLegacyMapKeyIfPresent(
 
 internal fun <T> prependLegacyBoundedAllowDuplicates(
     source: List<T>,
-    value: T,
+    values: List<T>,
     maxSize: Int,
 ): List<T> {
     if (maxSize <= 0) return emptyList()
-    val resultSize = minOf(maxSize, source.size + 1)
+    val resultSize = minOf(maxSize, source.size + values.size)
     return ArrayList<T>(resultSize).apply {
-        add(value)
-        val retained = (resultSize - 1).coerceAtLeast(0)
-        for (index in 0 until retained) {
-            add(source[index])
+        // Preserve the order of consecutive prepends, but allocate and persist only once per message.
+        for (index in values.indices.reversed()) {
+            if (size == resultSize) break
+            add(values[index])
         }
+        for (index in 0 until resultSize - size) add(source[index])
     }
 }

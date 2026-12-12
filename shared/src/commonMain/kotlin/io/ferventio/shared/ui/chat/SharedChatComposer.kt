@@ -1,5 +1,11 @@
 package io.ferventio.shared.ui.chat
 
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import io.ferventio.shared.ui.user.appendUserMentionDraft
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -132,6 +138,8 @@ fun SharedChatComposer(
     onModerationCommand: (ConfirmedModerationCommand) -> Boolean = { false },
     onNukeCommand: (NukePreviewConfig) -> Boolean = { false },
     emotes: List<ThirdPartyEmoteAsset> = emptyList(),
+    mentionLogin: String? = null,
+    onMentionConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val runtime = LocalFerventioRuntimeState.current
@@ -171,6 +179,7 @@ fun SharedChatComposer(
     val localUiPreferences = runtime.localUiPreferences
     val hasWriteScope = authentication.accessLease?.session?.scopes?.contains(WRITE_CHAT_SCOPE) == true
     val draft = localUiPreferences.draft(channel.id)
+    val catalog = rememberComposerCatalog(channel.id, emotes)
     val sentMessageHistory = localUiPreferences.sentMessageHistory(channel.id)
     var historyIndex by rememberSaveable(channel.id) { mutableStateOf(-1) }
     var historyScratch by rememberSaveable(channel.id) { mutableStateOf("") }
@@ -190,20 +199,23 @@ fun SharedChatComposer(
     val customCommandExpandedTooLongText =
         stringResource(Res.string.chat_custom_command_expanded_too_long)
     val currentUserId = authentication.accessLease?.session?.userId
-    val channelMessages = runtime.chat.messages(channel.id)
-    val suggestions = remember(draft, channelMessages, emotes, currentUserId) {
+    val needsUsers = !emotePickerVisible && ComposerAutocomplete.currentToken(draft).startsWith("@")
+    val channelMessages = if (needsUsers) runtime.chat.messages(channel.id) else emptyList()
+    val suggestions = remember(draft, channelMessages, catalog, currentUserId, emotePickerVisible) {
+        if (emotePickerVisible) return@remember emptyList()
         ComposerAutocomplete.suggestions(
             input = draft,
             messages = channelMessages,
             profilesById = emptyMap(),
             catalog = emotes,
+            emoteSearchIndex = catalog.search,
             recentEmoteKeys = emptyList(),
             favoriteEmoteKeys = emptySet(),
             currentUserId = currentUserId,
             limit = 8,
         )
     }
-    val emoteIndex = remember(emotes) { ComposerEmoteVisuals.buildIndex(emotes) }
+    val emoteIndex = catalog.visuals
     val composerRichText = remember(draft, emoteIndex, preferences.showComposerEmoteImages) {
         if (preferences.showComposerEmoteImages) {
             buildSharedComposerRichText(draft, emoteIndex)
@@ -222,6 +234,20 @@ fun SharedChatComposer(
             historyScratch = ""
         }
         autocompleteIndex = 0
+    }
+
+    var editValue by remember(channel.id) { mutableStateOf(TextFieldValue()) }
+    val composerFocus = remember(channel.id) { FocusRequester() }
+    LaunchedEffect(channel.id, mentionLogin) {
+        if (mentionLogin != null) {
+            val updated = appendUserMentionDraft(draft, mentionLogin)
+            if (updated != draft) {
+                updateDraft(updated)
+                emotePickerVisible = false
+                composerFocus.requestFocus()
+            }
+            onMentionConsumed()
+        }
     }
 
     fun applySuggestion(suggestion: io.ferventio.app.domain.ComposerSuggestion) {
@@ -479,13 +505,16 @@ fun SharedChatComposer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicTextField(
-                        value = draft,
+                        value = if (editValue.text == draft) editValue else TextFieldValue(draft, TextRange(draft.length)),
                         onValueChange = { value ->
-                            updateDraft(value.take(MAX_CHAT_MESSAGE_LENGTH))
+                            editValue = value
+                            if (value.text == draft) return@BasicTextField
+                            updateDraft(value.text.take(MAX_CHAT_MESSAGE_LENGTH))
                             errorMessage = null
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .focusRequester(composerFocus)
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) {
                                     return@onPreviewKeyEvent false
@@ -649,7 +678,7 @@ fun SharedChatComposer(
 
         if (emotePickerVisible) {
             SharedEmotePickerPanel(
-                emotes = emotes,
+                emotes = catalog.sorted,
                 onSelect = { asset ->
                     updateDraft(appendEmoteCode(draft, asset.code))
                     errorMessage = null

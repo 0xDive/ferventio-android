@@ -165,6 +165,24 @@ class EmoteCatalogRankingTest {
         assertEquals(listOf(catJam, catJam), result)
     }
 
+    @Test
+    fun boundedResultsMatchFullSortForTiesRepeatedTokensAndUsage() {
+        val catalog = List(400) { asset(it.toString(), if (it % 3 == 0) "baaaa" else "aaa" + it % 50) }
+        val index = EmoteCatalogRanking.buildSearchIndex(catalog)
+        val recent = catalog.takeLast(15).map { it.usageKey }
+        val favorites = setOf(catalog[155].usageKey)
+        for (limit in listOf(0, 1, 8, 240, 500)) {
+            for (query in listOf("a", "AA", "aaa", "aaa1")) {
+                assertEquals(
+                    EmoteCatalogRanking.search(query, catalog, recent, favorites, limit),
+                    EmoteCatalogRanking.search(query, index, recent, favorites, limit),
+                )
+            }
+        }
+        val text = "aaa1  AAA1 baaaa unknown"
+        assertEquals(EmoteCatalogRanking.usedInText(text, catalog), EmoteCatalogRanking.usedInText(text, index))
+    }
+
     private fun asset(
         id: String,
         code: String,

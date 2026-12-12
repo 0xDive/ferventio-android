@@ -125,10 +125,18 @@ class LegacyListTransformsTest {
 
         val result = prependLegacyBoundedAllowDuplicates(
             source = source,
-            value = "cat",
+            values = listOf("cat"),
             maxSize = 3,
         )
 
         assertEquals(listOf("cat", "cat", "dog"), result)
+        assertEquals(
+            listOf("b", "b", "a", "cat"),
+            prependLegacyBoundedAllowDuplicates(source, listOf("a", "b", "b"), 4),
+        )
+        assertEquals(
+            listOf("b", "a"),
+            prependLegacyBoundedAllowDuplicates(source, listOf("c", "a", "b"), 2),
+        )
     }
 }

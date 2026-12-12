@@ -253,11 +253,12 @@ internal fun PhoneChannelPager(
                     onRetryMessage = controller::retryOutgoingMessage,
                     onDeleteMessage = controller::deleteMessage,
                     onQuickBan = controller::banUser,
+                    onQuickTimeout = controller::timeoutUser,
                     onPinMessage = controller::pinMessage,
                     onUnpinMessage = controller::unpinMessage,
                     onRefreshPinnedMessage = controller::refreshPinnedMessage,
                     onAutoModDecision = controller::decideAutoModMessage,
-                    onEmoteUsed = controller::recordEmoteUsage,
+                    onEmotesUsed = controller::recordEmoteUsage,
                     onToggleFavoriteEmote = controller::toggleFavoriteEmote,
                     onOpenUser = { message ->
                         hideKeyboard()
@@ -595,11 +596,12 @@ internal fun SplitPane(
                         onRetryMessage = controller::retryOutgoingMessage,
                         onDeleteMessage = controller::deleteMessage,
                         onQuickBan = controller::banUser,
+                        onQuickTimeout = controller::timeoutUser,
                         onPinMessage = controller::pinMessage,
                         onUnpinMessage = controller::unpinMessage,
                         onRefreshPinnedMessage = controller::refreshPinnedMessage,
                         onAutoModDecision = controller::decideAutoModMessage,
-                        onEmoteUsed = controller::recordEmoteUsage,
+                        onEmotesUsed = controller::recordEmoteUsage,
                         onToggleFavoriteEmote = controller::toggleFavoriteEmote,
                         onOpenUser = { message ->
                             hideKeyboard()

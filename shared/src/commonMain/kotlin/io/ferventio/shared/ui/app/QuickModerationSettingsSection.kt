@@ -45,10 +45,13 @@ internal fun QuickModerationSettingsSection() {
         checked = localPreferences.preferences.confirmModerationActions,
         onCheckedChange = localPreferences::setConfirmModerationActions,
     )
+    ModerationSwipeSettings(localPreferences.preferences.moderationSwipes) { value ->
+        localPreferences.update { it.copy(moderationSwipes = value) }
+    }
 }
 
 @Composable
-private fun LocalPreferenceSwitchRow(
+internal fun LocalPreferenceSwitchRow(
     label: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,

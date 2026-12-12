@@ -1,5 +1,7 @@
 package io.ferventio.app.emote
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import io.ferventio.app.domain.ChatChannel
 import io.ferventio.app.domain.EmoteProviderCatalog
 import io.ferventio.app.domain.EmoteScope
@@ -50,6 +52,36 @@ class EmoteRepositoryTest {
         assertEquals(2, snapshot.catalogByChannel[channel.id]?.size)
     }
 
+
+    @Test
+    fun firstChannelCanOpenPickerBeforeOtherChannelsFinish() = runBlocking {
+        val firstReady = CompletableDeferred<List<ThirdPartyEmoteAsset>>()
+        val provider = object : EmoteProvider {
+            override val id = "fake"
+            override val textResolvable = true
+            override suspend fun loadGlobal(context: EmoteProviderContext) =
+                EmoteProviderCatalog(mapOf("Global" to asset("global", "Global", id)))
+
+            override suspend fun loadChannel(
+                context: EmoteProviderContext,
+                channel: ChatChannel,
+            ): EmoteProviderCatalog {
+                if (channel.id == "slow") firstReady.await()
+                return EmoteProviderCatalog(mapOf("Local" to asset("local", "Local", id)))
+            }
+        }
+        val repository = EmoteRepository(api = TwitchApiClient(), providers = listOf(provider))
+        val snapshot = withTimeout(5_000) {
+            repository.refresh(
+                context, listOf(channel, channel.copy(id = "slow")), setOf(provider.id),
+                onFirstChannelReady = { id, assets ->
+                    assertEquals(channel.id, id)
+                    firstReady.complete(assets)
+                },
+            )
+        }
+        org.junit.Assert.assertSame(snapshot.catalogByChannel[channel.id], firstReady.await())
+    }
 
     @Test
     fun anonymousRefreshSkipsTwitchButKeepsEnabledThirdPartyProviders() = runBlocking {

@@ -1,10 +1,16 @@
 package io.ferventio.shared.ui.chat
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
@@ -25,7 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
@@ -57,7 +62,8 @@ private val gifDecoder = Decoder.Factory { result, _, _ ->
 private data class MediaKey(val url: String, val play: Boolean)
 
 private class Playback {
-    val frame = MutableStateFlow<ImageBitmap?>(null)
+    var frame by mutableStateOf<ImageBitmap?>(null)
+    var ready by mutableStateOf(false)
     val scope = MainScope()
     var viewers = 0
 
@@ -66,16 +72,17 @@ private class Playback {
             val result = loader.execute(request) as? SuccessResult ?: return@launch
             val asset = result.image as? GifAsset ?: return@launch
             val poster = asset.poster.bitmap.asComposeImageBitmap()
-            frame.value = poster
+            frame = poster
+            ready = true
             if (!key.play) return@launch
             try {
                 withContext(Dispatchers.Default) {
-                    playGif(asset.bytes) { frame.value = it.asComposeImageBitmap() }
+                    playGif(asset.bytes) { frame = it.asComposeImageBitmap() }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                frame.value = poster
+                frame = poster
             }
         }
     }
@@ -96,9 +103,9 @@ internal actual fun PlatformChatMedia(
     val context = LocalPlatformContext.current
     val active = LocalFerventioRuntimeState.current.lifecycle.phase == AppLifecyclePhase.ACTIVE
     val play = animate && active && !UIAccessibilityIsReduceMotionEnabled()
-    val frame by produceState<ImageBitmap?>(null, url, play) {
-        value = null
-        val key = MediaKey(url, play)
+    val key = remember(url, play) { MediaKey(url, play) }
+    var media by remember(key) { mutableStateOf<Playback?>(null) }
+    DisposableEffect(key, context) {
         val playback = visibleMedia.getOrPut(key) {
             val request = ImageRequest.Builder(context)
                 .data(url)
@@ -108,18 +115,32 @@ internal actual fun PlatformChatMedia(
             Playback().apply { start(key, request, SingletonImageLoader.get(context)) }
         }
         playback.viewers++
-        try {
-            playback.frame.collect { value = it }
-        } finally {
+        media = playback
+        onDispose {
             if (--playback.viewers == 0) {
                 visibleMedia.remove(key)
                 playback.scope.cancel()
             }
         }
     }
-    frame?.let {
-        Image(it, contentDescription = label, modifier = Modifier.fillMaxSize(), colorFilter = colorFilter)
-    } ?: fallback()
+    val playback = media
+    if (playback == null || !playback.ready) {
+        fallback()
+        return
+    }
+    // Read the shared frame in the draw phase. No per-copy collector or recomposition per tick.
+    Canvas(Modifier.fillMaxSize(), contentDescription = label) {
+        val image = playback.frame ?: return@Canvas
+        val scale = minOf(size.width / image.width, size.height / image.height)
+        val width = (image.width * scale).roundToInt()
+        val height = (image.height * scale).roundToInt()
+        drawImage(
+            image = image,
+            dstOffset = IntOffset(((size.width - width) / 2).roundToInt(), ((size.height - height) / 2).roundToInt()),
+            dstSize = IntSize(width, height),
+            colorFilter = colorFilter,
+        )
+    }
 }
 
 internal suspend fun playGif(bytes: ByteArray, display: (Bitmap) -> Unit) {

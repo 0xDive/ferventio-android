@@ -54,4 +54,6 @@
     <string name="settings_notifications_section">Push-уведомления</string>
     <string name="settings_back">Назад</string>
     <string name="settings_cache_summary">Эмоуты, значки и аватары</string>
+    <string name="revisions_newer">Новее</string>
+    <string name="revisions_older">Старее</string>
 </resources>

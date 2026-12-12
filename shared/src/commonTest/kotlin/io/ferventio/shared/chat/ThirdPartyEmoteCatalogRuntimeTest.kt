@@ -1,5 +1,7 @@
 package io.ferventio.shared.chat
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -12,41 +14,41 @@ import kotlin.test.assertEquals
 class ThirdPartyEmoteCatalogRuntimeTest {
     @Test
     fun repeatedChannelLoadReusesMergedCatalogWithinTtl() = runTest {
-        var requests = 0
-        val runtime = runtime { requests += 1 }
+        val requests = MutableStateFlow(0)
+        val runtime = runtime { requests.update { it + 1 } }
 
         runtime.load("channel-1")
         runtime.load("channel-1")
 
-        assertEquals(6, requests)
+        assertEquals(6, requests.value)
     }
 
     @Test
     fun differentChannelsShareGlobalProviderRequests() = runTest {
-        var requests = 0
-        val runtime = runtime { requests += 1 }
+        val requests = MutableStateFlow(0)
+        val runtime = runtime { requests.update { it + 1 } }
 
         runtime.load("channel-1")
         runtime.load("channel-2")
 
-        assertEquals(9, requests)
+        assertEquals(9, requests.value)
     }
 
     @Test
     fun expiredChannelAndGlobalCachesRefresh() = runTest {
         var now = 1_000L
-        var requests = 0
+        val requests = MutableStateFlow(0)
         val runtime = runtime(
             ttlMillis = 500L,
             nowEpochMillis = { now },
-            onRequest = { requests += 1 },
+            onRequest = { requests.update { it + 1 } },
         )
 
         runtime.load("channel-1")
         now += 501L
         runtime.load("channel-1")
 
-        assertEquals(12, requests)
+        assertEquals(12, requests.value)
     }
 
     private fun runtime(

@@ -31,6 +31,12 @@ class ThirdPartyEmoteTextEnricherTest {
         assertEquals("Kappa", (result[1] as ChatFragment.ThirdPartyEmote).text)
     }
 
+    @Test
+    fun plainTextKeepsOriginalFragmentsAndWhitespace() {
+        val fragments = listOf(ChatFragment.Text(" a  b c ".repeat(60)), ChatFragment.Text("end"))
+        kotlin.test.assertSame(fragments, enrichThirdPartyEmotes(fragments, mapOf("test" to asset("test"))))
+    }
+
     private fun asset(code: String, zeroWidth: Boolean = false) = ThirdPartyEmoteAsset(
         id = "id-$code",
         code = code,
