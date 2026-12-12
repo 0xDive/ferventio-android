@@ -13,11 +13,6 @@ on:
         description: Same-repository GitHub permalink to the completed physical-device smoke report comment
         required: true
         type: string
-      prerelease:
-        description: Mark the GitHub Release as a prerelease
-        required: true
-        type: boolean
-        default: true
       draft:
         description: Create the GitHub Release as a draft
         required: true
@@ -555,19 +550,13 @@ jobs:
           FOSS_ASSET: ${{ steps.assets.outputs.foss_asset }}
           PLAY_ASSET: ${{ steps.assets.outputs.play_asset }}
           CHECKSUMS: ${{ steps.assets.outputs.checksums }}
-          PRERELEASE: ${{ inputs.prerelease }}
           DRAFT: ${{ inputs.draft }}
         run: |
           set -euo pipefail
 
-          FLAGS=()
-
-          if [[ "$PRERELEASE" == "true" ]]; then
-            FLAGS+=(--prerelease)
-          fi
-
+          FLAGS=(--latest)
           if [[ "$DRAFT" == "true" ]]; then
-            FLAGS+=(--draft)
+            FLAGS=(--draft)
           fi
 
           gh release create \

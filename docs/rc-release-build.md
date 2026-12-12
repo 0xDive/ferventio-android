@@ -31,6 +31,6 @@ The iOS Release guard must:
 - provide non-empty privacy operator/contact metadata and an HTTPS privacy policy URL;
 - verify the resulting application binary contains `arm64`;
 - verify Compose resources are present in the Release device app bundle;
-- verify the generated `Info.plist` contains the official privacy metadata. The preview workflow can reuse the verified unsigned IPA from the exact main commit.
+- verify the generated `Info.plist` contains the official privacy metadata. The mobile release workflow can reuse the verified unsigned IPA from the exact main commit.
 
 These guards do not replace the signed physical-device smoke test in [`rc-device-smoke.md`](rc-device-smoke.md). The final smoke run happens after merge, on the exact green `main` SHA that will be released. Android signing/distribution, Apple provisioning/APNs/entitlements and real lifecycle/network behavior still require normally signed builds installed on physical devices.

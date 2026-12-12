@@ -1,4 +1,4 @@
-name: Mobile preview
+name: Mobile Release
 
 on:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 
-concurrency: mobile-preview-${{ github.ref }}
+concurrency: mobile-release-${{ github.ref }}
 
 jobs:
   version:
@@ -124,7 +124,7 @@ jobs:
           run-id: ${{ needs.version.outputs.ios_run }}
           github-token: ${{ github.token }}
           path: dist
-      - name: Publish preview packages
+      - name: Publish mobile release
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,7 +135,7 @@ jobs:
           sha256sum "${packages[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
           cat > notes.md <<'NOTES'
-          Предварительная сборка для Android и iPhone. Проверки на физических устройствах ещё не завершены.
+          Ferventio для Android и iPhone. Проверки на физических устройствах ещё не завершены.
 
           - **Play APK** для Android с сервисами Google и Firebase.
           - **FOSS APK** для Android без зависимостей от Google Play Services и Firebase.
@@ -143,9 +143,8 @@ jobs:
 
           Выберите один APK. Обе версии Android имеют общий идентификатор приложения и сертификат подписи.
 
-          В Android исправлен вход после изменения ключа установки. Обновлены чат и настройки, добавлено отображение GIF Twitch и уточнены правила уведомлений модерации.
           [Политика конфиденциальности](https://ferventio.godive.dev/privacy)
           NOTES
           gh release create "mobile-v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "Ferventio $VERSION · Android и iPhone" \
+            --verify-tag --latest --title "Ferventio $VERSION · Android и iPhone" \
             --notes-file notes.md "${packages[@]}" SHA256SUMS

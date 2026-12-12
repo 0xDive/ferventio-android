@@ -1,10 +1,10 @@
 # Releasing
 
-## GitHub mobile previews
+## GitHub mobile releases
 
-After Android CI and iOS KMP CI pass on the same current main commit, push a `mobile-v<VERSION>` tag on that commit. The preview workflow checks both runs before signing Play and FOSS APKs. It downloads the unsigned iPhone IPA from that exact main push and publishes all three packages with SHA-256 checksums as a GitHub prerelease. The iOS artifact is retained for seven days. If it expires, rerun the original push workflow before tagging.
+After Android CI and iOS KMP CI pass on the same current main commit, push a `mobile-v<VERSION>` tag on that commit. The mobile release workflow checks both runs before signing Play and FOSS APKs. It downloads the unsigned iPhone IPA from that exact main push and publishes all three packages with SHA-256 checksums as the latest GitHub release. The iOS artifact is retained for seven days. If it expires, rerun the original push workflow before tagging.
 
-The preview does not qualify as physical-device evidence. Production Android releases still require the signed-device checks below. An unsigned IPA requires signing before installation.
+Publishing a GitHub release does not establish physical-device test coverage. Production Android releases still require the signed-device checks below. An unsigned IPA requires signing before installation.
 
 ## Versioning
 
