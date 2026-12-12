@@ -119,7 +119,7 @@ internal object FerventioLegalContent {
             OpenSourceNotice(
                 id = "androidx",
                 name = "AndroidX / Jetpack / Compose / Room",
-                version = "Core 1.17.0 · Activity 1.13.0 · Lifecycle 2.10.0 · Compose 1.11.4 · Room 2.8.4",
+                version = "Core 1.17.0 · Activity 1.13.0 · Lifecycle 2.10.0 · Compose 1.11.4 · Room 2.8.5",
                 licenseId = APACHE_2_0,
                 description = "Android application, UI, lifecycle, persistence and profile infrastructure.",
                 projectUrl = "https://github.com/androidx/androidx",
@@ -129,7 +129,7 @@ internal object FerventioLegalContent {
             OpenSourceNotice(
                 id = "kotlin",
                 name = "Kotlin Standard Library",
-                version = "2.4.10",
+                version = "2.4.21",
                 licenseId = APACHE_2_0,
                 description = "Kotlin runtime used by the Android client.",
                 projectUrl = "https://github.com/JetBrains/kotlin",
@@ -149,7 +149,7 @@ internal object FerventioLegalContent {
             OpenSourceNotice(
                 id = "serialization",
                 name = "kotlinx.serialization",
-                version = "1.11.0",
+                version = "1.12.0",
                 licenseId = APACHE_2_0,
                 description = "JSON encoding and decoding.",
                 projectUrl = "https://github.com/Kotlin/kotlinx.serialization",
@@ -159,7 +159,7 @@ internal object FerventioLegalContent {
             OpenSourceNotice(
                 id = "ktor",
                 name = "Ktor Client",
-                version = "3.5.2",
+                version = "3.6.1",
                 licenseId = APACHE_2_0,
                 description = "HTTP and WebSocket client infrastructure.",
                 projectUrl = "https://github.com/ktorio/ktor",
@@ -179,7 +179,7 @@ internal object FerventioLegalContent {
             OpenSourceNotice(
                 id = "coil",
                 name = "Coil",
-                version = "3.5.0",
+                version = "3.6.3",
                 licenseId = APACHE_2_0,
                 description = "Image loading for avatars, badges and emotes.",
                 projectUrl = "https://github.com/coil-kt/coil",
@@ -200,7 +200,7 @@ internal object FerventioLegalContent {
                 OpenSourceNotice(
                     id = "firebase",
                     name = "Firebase Android SDK",
-                    version = "Messaging 25.1.1 · Crashlytics 20.1.0",
+                    version = "Messaging 26.0.1 · Crashlytics 21.0.1",
                     licenseId = APACHE_2_0,
                     description = "Play-only push delivery and crash reporting.",
                     projectUrl = "https://github.com/firebase/firebase-android-sdk",
