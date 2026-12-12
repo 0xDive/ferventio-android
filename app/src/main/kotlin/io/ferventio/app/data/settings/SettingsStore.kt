@@ -575,10 +575,21 @@ class SettingsStore(context: Context) {
         set(value) = preferences.edit().putBoolean(KEY_SEVEN_TV_ENABLED, value).apply()
 
     val installationId: String
-        get() = getOrCreateValue(KEY_INSTALLATION_ID) { UUID.randomUUID().toString() }
+        get() = synchronized(installationLock) {
+            getOrCreateValue(KEY_INSTALLATION_ID) { UUID.randomUUID().toString() }
+        }
+
+    internal fun replaceInstallationId(expected: String, replacement: String) {
+        synchronized(installationLock) {
+            check(installationId == expected) { "Идентификатор установки изменился. Повторите вход." }
+            check(preferences.edit().putString(KEY_INSTALLATION_ID, replacement).commit()) {
+                "Не удалось сохранить идентификатор установки"
+            }
+        }
+    }
 
     val installationSecret: String
-        get() {
+        get() = synchronized(installationLock) {
             val legacy = preferences.getString(KEY_INSTALLATION_SECRET, null)?.takeIf(String::isNotBlank)
             val secret = deviceSecretStore.getOrCreate {
                 legacy ?: ByteArray(32).also(SecureRandom()::nextBytes).let { bytes ->
@@ -591,7 +602,7 @@ class SettingsStore(context: Context) {
             if (legacy != null) {
                 preferences.edit().remove(KEY_INSTALLATION_SECRET).apply()
             }
-            return secret
+            secret
         }
 
     fun clearAccountData() {
@@ -638,6 +649,7 @@ class SettingsStore(context: Context) {
     }
 
     private companion object {
+        val installationLock = Any()
         const val FILE_NAME = FERVENTIO_SETTINGS_FILE_NAME
         const val KEY_CHANNELS = "channels"
         const val KEY_CHANNELS_EXPLICITLY_EMPTY = "channels_explicitly_empty"

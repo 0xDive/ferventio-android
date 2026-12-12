@@ -293,12 +293,18 @@ class FerventioController(
         }
         serverAuthorizationJob = scope.launch {
             try {
-                val authorization = backend.startAuthorization(
-                    serverUrl = serverUrl,
+                val secret = settingsStore.installationSecret
+                val authorization = startWithInstallationRecovery(
                     installationId = settingsStore.installationId,
-                    deviceSecret = settingsStore.installationSecret,
-                    appCallbackUri = "${BuildConfig.APPLICATION_ID}://oauth/callback",
-                )
+                    saveReplacement = settingsStore::replaceInstallationId,
+                ) { id ->
+                    backend.startAuthorization(
+                        serverUrl = serverUrl,
+                        installationId = id,
+                        deviceSecret = secret,
+                        appCallbackUri = "${BuildConfig.APPLICATION_ID}://oauth/callback",
+                    )
+                }
                 settingsStore.savePendingAuth(
                     state = authorization.state,
                     expiresAtMillis = authorization.expiresAtEpochMillis,
