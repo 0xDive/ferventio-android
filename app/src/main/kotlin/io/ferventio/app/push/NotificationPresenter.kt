@@ -93,22 +93,24 @@ class NotificationPresenter(private val context: Context) {
             .build()
     }
 
-    fun show(payload: PushNotificationPayload) {
+    fun show(payload: PushNotificationPayload): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            return
+            return false
         }
 
+        val key = payload.deliveryKey()
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            action = key
             putExtra(EXTRA_CHANNEL_ID, payload.channelId)
             putExtra(EXTRA_CHANNEL_LOGIN, payload.channelLogin)
             putExtra(EXTRA_MESSAGE_ID, payload.messageId)
             putExtra(EXTRA_DESTINATION, payload.destination)
         }
-        val requestCode = (payload.eventId ?: payload.messageId ?: payload.body).hashCode() and Int.MAX_VALUE
+        val requestCode = (key ?: java.util.UUID.randomUUID().toString()).hashCode() and Int.MAX_VALUE
         val pendingIntent = PendingIntent.getActivity(
             context,
             requestCode,
@@ -128,11 +130,14 @@ class NotificationPresenter(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setOnlyAlertOnce(true)
+            .setSilent(payload.silent)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
 
-        NotificationManagerCompat.from(context).notify(requestCode, notification)
+        NotificationManagerCompat.from(context).notify(key, requestCode, notification)
+        return true
     }
 
     private fun channelForType(type: String): String = when (type) {

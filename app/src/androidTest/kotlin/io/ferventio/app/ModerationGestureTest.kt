@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import io.ferventio.app.ui.replySwipe
 import io.ferventio.app.domain.ChatAuthor
 import io.ferventio.app.domain.ChatMessage
 import io.ferventio.shared.settings.ModerationSwipes
@@ -37,6 +38,7 @@ class ModerationGestureTest {
 
     @Test
     fun moderationConsumesOnlyItsOwnDragInsideChannelPager() {
+        var replies = 0
         val actions = mutableListOf<SwipeAction>()
         val decisions = mutableListOf<Boolean>()
         val message = ChatMessage(
@@ -56,6 +58,7 @@ class ModerationGestureTest {
                                 Text(
                                     "Message",
                                     Modifier.fillMaxWidth().height(40.dp).testTag("message-$page")
+                                        .replySwipe(message.id, "Reply") { replies++ }
                                         .pointerInput(Unit) { detectTapGestures(onLongPress = {}, onTap = {}) },
                                 )
                             }
@@ -78,6 +81,11 @@ class ModerationGestureTest {
             compose.onNodeWithTag("buttons-0").fetchSemanticsNode().size.height,
         )
         val row = compose.onNodeWithTag("message-0")
+        row.performTouchInput { swipeRight(startX = width * 0.3f) }
+        compose.runOnIdle {
+            assertEquals(1, replies)
+            assertEquals(0, actions.size)
+        }
         row.performTouchInput {
             down(center)
             advanceEventTime(200)
@@ -99,6 +107,9 @@ class ModerationGestureTest {
         }
         row.performTouchInput { swipeLeft(startX = width * 0.8f) }
         compose.onNodeWithTag("message-1").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(1, actions.size) }
+        compose.runOnIdle {
+            assertEquals(1, actions.size)
+            assertEquals(1, replies)
+        }
     }
 }

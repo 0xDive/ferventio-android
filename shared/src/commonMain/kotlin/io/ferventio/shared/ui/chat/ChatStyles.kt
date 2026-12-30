@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,12 +91,13 @@ fun ChatReplyPreview(
     onThread: (() -> Unit)?,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    parentLabel: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val tint = if (highlighted) colors.primary else colors.onSurfaceVariant
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clickable(onClick = onParent).padding(vertical = 3.dp),
+            Modifier.weight(1f).clickable(onClickLabel = threadLabel, onClick = onThread ?: onParent).padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.AutoMirrored.Filled.Reply, null, Modifier.size(15.dp), tint = tint)
@@ -110,8 +112,8 @@ fun ChatReplyPreview(
         }
         if (onThread != null) {
             Icon(
-                Icons.Default.Forum, threadLabel,
-                Modifier.clickable(onClick = onThread).padding(horizontal = 8.dp, vertical = 4.dp).size(18.dp),
+                if (parentLabel != null) Icons.Default.KeyboardArrowUp else Icons.Default.Forum, parentLabel ?: threadLabel,
+                Modifier.clickable(onClick = if (parentLabel != null) onParent else onThread).padding(horizontal = 8.dp, vertical = 4.dp).size(18.dp),
                 tint = colors.onSurfaceVariant,
             )
         }

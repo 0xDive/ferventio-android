@@ -19,6 +19,7 @@ fun FerventioSettingsSection(
     title: String,
     modifier: Modifier = Modifier,
     edgeToEdgeContent: Boolean = false,
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -38,9 +39,9 @@ fun FerventioSettingsSection(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(
                     start = 16.dp,
-                    top = 16.dp,
+                    top = if (compact) 10.dp else 16.dp,
                     end = 16.dp,
-                    bottom = 8.dp,
+                    bottom = if (compact) 4.dp else 8.dp,
                 ),
             )
             Column(
@@ -49,9 +50,9 @@ fun FerventioSettingsSection(
                 } else {
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = if (compact) 8.dp else 14.dp)
                 },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
                 content = content,
             )
         }

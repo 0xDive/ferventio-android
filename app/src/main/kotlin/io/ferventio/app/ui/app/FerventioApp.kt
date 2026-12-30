@@ -11,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.ferventio.app.application.FerventioController
 import io.ferventio.app.application.InteractiveChatCoordinator
 import io.ferventio.app.push.PushCoordinator
+import io.ferventio.app.twitch.FOLLOWED_CHANNELS_SCOPE
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun FerventioApp(
@@ -38,6 +43,14 @@ fun FerventioApp(
     val pushState by pushCoordinator.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
+    var showAddChannel by rememberSaveable { mutableStateOf(false) }
+    var awaitingFollows by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(awaitingFollows) {
+        if (!awaitingFollows) return@LaunchedEffect
+        val restored = controller.state.first { !it.isAuthorizing && !it.isBootstrapping }
+        awaitingFollows = false
+        showAddChannel = restored.session?.scopes?.contains(FOLLOWED_CHANNELS_SCOPE) == true
+    }
     val openUserProfileByLogin = remember(controller) {
         { channelId: String, login: String ->
             controller.openUserCardByLogin(channelId, login)
@@ -78,6 +91,8 @@ fun FerventioApp(
     }
 
     CompositionLocalProvider(
+        LocalViewerNotes provides rememberViewerNotes(state.session?.userId),
+        LocalBookmarks provides rememberBookmarks(controller.bookmarks, state.session?.userId, snackbarHostState, state.appLanguage),
         LocalOpenUserProfileByLogin provides openUserProfileByLogin,
         LocalKnownPermanentlyBannedUserIds provides knownPermanentlyBannedUserIds,
     ) {
@@ -91,21 +106,43 @@ fun FerventioApp(
                         .fillMaxSize()
                         .semantics { testTagsAsResourceId = true },
                 ) {
+                    val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     when {
                         state.isBootstrapping -> LoadingScreen(state.isChannelsLoading)
-                        else -> AuthenticatedShell(
-                            state = state,
-                            interactiveChatState = interactiveChatState,
-                            controller = controller,
-                            snackbarHostState = snackbarHostState,
-                            pushState = pushState,
-                            onTestPush = sendTestPush,
-                            onReconnectPush = reconnectPush,
-                            onExportSettings = onExportSettings,
-                            onImportSettings = onImportSettings,
-                            onExportCrashReports = onExportCrashReports,
-                            onClearCrashReports = onClearCrashReports,
+                        showAddChannel -> FollowingScreen(
+                            appLanguage = state.appLanguage,
+                            session = state.session,
+                            openChannels = state.channels,
+                            showAvatars = state.showAvatars,
+                            authorizing = state.isAuthorizing,
+                            onAuthorize = {
+                                showAddChannel = false
+                                awaitingFollows = true
+                                controller.authorizeChannelSuggestions()
+                            },
+                            loadPage = controller::loadChannelSuggestions,
+                            onDismiss = { showAddChannel = false },
+                            onAdd = { login ->
+                                controller.addChannel(login)
+                                showAddChannel = false
+                            },
                         )
+                        else -> screens.SaveableStateProvider("workspace") {
+                            AuthenticatedShell(
+                                onAddChannel = { showAddChannel = true },
+                                state = state,
+                                interactiveChatState = interactiveChatState,
+                                controller = controller,
+                                snackbarHostState = snackbarHostState,
+                                pushState = pushState,
+                                onTestPush = sendTestPush,
+                                onReconnectPush = reconnectPush,
+                                onExportSettings = onExportSettings,
+                                onImportSettings = onImportSettings,
+                                onExportCrashReports = onExportCrashReports,
+                                onClearCrashReports = onClearCrashReports,
+                            )
+                        }
                     }
                 }
             }

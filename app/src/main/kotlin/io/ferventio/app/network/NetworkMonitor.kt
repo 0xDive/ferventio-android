@@ -15,25 +15,30 @@ class NetworkMonitor(
     private val connectivityManager =
         context.getSystemService(ConnectivityManager::class.java)
     private var registered = false
+    private var lastAvailable: Boolean? = null
+
+    @Synchronized
+    private fun publish(available: Boolean) {
+        if (lastAvailable == available) return
+        lastAvailable = available
+        if (available) onAvailable() else onLost()
+    }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            onAvailable()
-        }
-
         override fun onLost(network: Network) {
-            if (!hasValidatedNetwork()) {
-                onLost()
-            }
+            publish(hasValidatedNetwork())
         }
 
         override fun onCapabilitiesChanged(
             network: Network,
             networkCapabilities: NetworkCapabilities,
         ) {
-            if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                onAvailable()
-            }
+            // Wi-Fi can lose validation without disconnecting. Keep chat running
+            // if another network still has Internet access.
+            publish(
+                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+                    hasValidatedNetwork(),
+            )
         }
     }
 
@@ -45,17 +50,14 @@ class NetworkMonitor(
         connectivityManager.registerNetworkCallback(request, callback)
         registered = true
 
-        if (hasValidatedNetwork()) {
-            onAvailable()
-        } else {
-            onLost()
-        }
+        publish(hasValidatedNetwork())
     }
 
     override fun close() {
         if (!registered) return
         runCatching { connectivityManager.unregisterNetworkCallback(callback) }
         registered = false
+        lastAvailable = null
     }
 
     @Suppress("DEPRECATION") // Preserve multi-network validation semantics until ConnectivityDiagnostics migration.

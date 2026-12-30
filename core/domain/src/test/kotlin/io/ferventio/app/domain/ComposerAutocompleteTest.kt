@@ -5,6 +5,21 @@ import org.junit.Test
 
 class ComposerAutocompleteTest {
     @Test
+    fun wrongLayoutSuggestsLoginWithoutChangingTheRestOfTheDraft() {
+        val draft = "Привет @фдшсу"
+        val result = ComposerAutocomplete.suggestions(
+            input = draft,
+            messages = listOf(message("m1", "u1", "alice", "Alice")),
+            profilesById = emptyMap(),
+            catalog = emptyList(),
+            recentEmoteKeys = emptyList(),
+            favoriteEmoteKeys = emptySet(),
+            currentUserId = null,
+        )
+        assertEquals("Привет @alice ", ComposerAutocomplete.applySuggestion(draft, result.single()))
+    }
+
+    @Test
     fun userAutocompleteRanksFrequentlySeenUsers() {
         val frequent = message("m1", "u1", "alice", "Alice")
         val other = message("m2", "u2", "alex", "Alex")

@@ -20,6 +20,8 @@ class BackupSecurityRulesTest {
         val expected = setOf(
             "sharedpref:ferventio_token.xml",
             "sharedpref:ferventio_settings.xml",
+            "sharedpref:ferventio_viewer_notes.xml",
+            "sharedpref:ferventio_bookmarks.xml",
             "sharedpref:ferventio_device_credentials.xml",
             "file:foss-crash-reports",
         )

@@ -13,38 +13,43 @@ import androidx.compose.ui.platform.LocalContext
 import io.ferventio.app.data.FERVENTIO_REPEAT_COLLAPSE_KEY
 import io.ferventio.app.data.FERVENTIO_SETTINGS_FILE_NAME
 
+internal const val VIEWER_PUBLIC_ARCHIVE = "viewer_public_archive"
+internal const val CHAT_LINK_PREVIEWS = "chat_link_previews"
+internal const val CHAT_REPLY_SWIPE = "chat_reply_swipe"
+
 @Stable
-internal class RepeatCollapsePreferenceState internal constructor(
+internal class ChatToggleState internal constructor(
     private val preferences: SharedPreferences,
+    private val key: String,
 ) {
     private var mutableEnabled by mutableStateOf(
-        preferences.getBoolean(FERVENTIO_REPEAT_COLLAPSE_KEY, true),
+        preferences.getBoolean(key, true),
     )
 
     val enabled: Boolean
         get() = mutableEnabled
 
     fun setEnabled(value: Boolean) {
-        if (value == mutableEnabled && preferences.getBoolean(FERVENTIO_REPEAT_COLLAPSE_KEY, true) == value) return
-        preferences.edit().putBoolean(FERVENTIO_REPEAT_COLLAPSE_KEY, value).apply()
+        if (value == mutableEnabled && preferences.getBoolean(key, true) == value) return
+        preferences.edit().putBoolean(key, value).apply()
         mutableEnabled = value
     }
 
     internal fun refresh() {
-        mutableEnabled = preferences.getBoolean(FERVENTIO_REPEAT_COLLAPSE_KEY, true)
+        mutableEnabled = preferences.getBoolean(key, true)
     }
 }
 
 @Composable
-internal fun rememberRepeatCollapsePreferenceState(): RepeatCollapsePreferenceState {
+internal fun rememberChatToggleState(key: String = FERVENTIO_REPEAT_COLLAPSE_KEY): ChatToggleState {
     val appContext = LocalContext.current.applicationContext
     val preferences = remember(appContext) {
         appContext.getSharedPreferences(FERVENTIO_SETTINGS_FILE_NAME, Context.MODE_PRIVATE)
     }
-    val state = remember(preferences) { RepeatCollapsePreferenceState(preferences) }
+    val state = remember(preferences, key) { ChatToggleState(preferences, key) }
     DisposableEffect(preferences, state) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == FERVENTIO_REPEAT_COLLAPSE_KEY) state.refresh()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changed ->
+            if (changed == key || changed == null) state.refresh()
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         state.refresh()

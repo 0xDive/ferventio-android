@@ -1,6 +1,11 @@
 package io.ferventio.app.application
 
+import io.ferventio.app.domain.ChatAuthor
 import io.ferventio.app.domain.ChatChannel
+import io.ferventio.app.domain.ChatMessage
+import io.ferventio.app.domain.ChatScrollPosition
+import io.ferventio.app.domain.FerventioUiState
+import io.ferventio.app.domain.OutgoingMessageState
 import io.ferventio.app.domain.ConnectionStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -11,6 +16,39 @@ class AuthenticatedChatFastStartPolicyTest {
         ChatChannel(id = "100", login = "one", displayName = "One"),
         ChatChannel(id = "200", login = "two", displayName = "Two"),
     )
+
+    @Test
+    fun refreshPreservesPendingSendsDraftsAndScrollWhileLoadingNewChannel() {
+        val pending = ChatMessage(
+            id = "pending", channelId = "100", channelLogin = "one",
+            author = ChatAuthor("me", "login", "Name"), text = "hello",
+            timestamp = "2026-09-21T00:00:00Z", outgoingState = OutgoingMessageState.SENDING,
+        )
+        val saved = pending.copy(
+            id = "saved", channelId = "200", channelLogin = "two", outgoingState = OutgoingMessageState.NONE,
+        )
+        val position = ChatScrollPosition("100", "anchor", 7, 25, isAtBottom = false)
+        val state = FerventioUiState(
+            channels = channels.take(1),
+            messagesByChannel = mapOf("100" to listOf(pending)),
+            draftsByChannel = mapOf("100" to "still typing"),
+            scrollPositionsByChannel = mapOf("100" to position),
+        )
+        val result = state.finishChannelRefresh(
+            refreshed = channels,
+            preferredLogin = "TWO",
+            cachedIds = setOf("100"),
+            savedMessages = mapOf("100" to emptyList(), "200" to listOf(saved)),
+            savedPositions = mapOf("100" to position.copy(firstVisibleItemIndex = 0)),
+            historyError = null,
+            messageLimit = 50,
+        )
+        assertEquals("200", result.selectedChannelId)
+        assertEquals(listOf(pending), result.messagesByChannel["100"])
+        assertEquals(listOf(saved), result.messagesByChannel["200"])
+        assertEquals(state.draftsByChannel, result.draftsByChannel)
+        assertEquals(position, result.scrollPositionsByChannel["100"])
+    }
 
     @Test
     fun `starts from persisted twitch channels while metadata is refreshing`() {

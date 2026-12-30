@@ -1,5 +1,6 @@
 package io.ferventio.shared.ui.chat
 
+import io.ferventio.app.domain.searchWithLayoutFallback
 import io.ferventio.app.domain.ComposerEmoteVisuals
 import io.ferventio.app.domain.EmoteCatalogRanking
 import androidx.compose.runtime.LaunchedEffect
@@ -82,9 +83,11 @@ internal fun SharedEmotePickerPanel(
         val normalized = query.trim()
         if (normalized.isNotEmpty()) {
             matches = withContext(Dispatchers.Default) {
-                emotes.filter { asset ->
-                    asset.code.contains(normalized, ignoreCase = true) ||
-                        asset.provider.contains(normalized, ignoreCase = true)
+                searchWithLayoutFallback(normalized) { term ->
+                    emotes.filter { asset ->
+                        asset.code.contains(term, ignoreCase = true) ||
+                            asset.provider.contains(term, ignoreCase = true)
+                    }
                 }
             }
         }

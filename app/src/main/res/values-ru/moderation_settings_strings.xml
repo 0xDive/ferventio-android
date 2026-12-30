@@ -1,4 +1,9 @@
 <resources>
     <string name="ferventio_moderation_confirm_actions_setting">Подтверждать действия модерации</string>
     <string name="ferventio_moderation_confirm_actions_setting_summary">Спрашивать перед баном, удалением, блокировкой и разбаном. Выключи для мгновенных действий модерации.</string>
+    <string name="quick_mod_title">Быстрая модерация</string>
+    <string name="quick_mod_summary">Жесты, тайм-ауты и кнопки в чате</string>
+    <string name="quick_mod_gestures">Жесты в чате</string>
+    <string name="quick_mod_buttons">Кнопки и подтверждение</string>
+    <string name="quick_mod_immediate">Если выключить, бан, тайм-аут и удаление выполняются сразу.</string>
 </resources>

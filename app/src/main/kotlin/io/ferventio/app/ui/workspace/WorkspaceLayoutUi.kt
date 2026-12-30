@@ -172,8 +172,9 @@ internal fun PhoneChannelPager(
         initialPage = selectedIndex.coerceIn(0, channels.lastIndex),
         pageCount = { channels.size },
     )
-    var horizontalPagerLocked by remember { mutableStateOf(false) }
+    var horizontalPagerLocked by remember(state.selectedChannelId) { mutableStateOf(false) }
     val latestChannelIds by rememberUpdatedState(channelIds)
+    val latestSelection by rememberUpdatedState(state.selectedChannelId)
 
     // Synchronize only when selection changes externally (drawer, mention, search).
     // Keying this effect by isScrollInProgress caused a race at the end of a swipe:
@@ -194,8 +195,10 @@ internal fun PhoneChannelPager(
             .distinctUntilChanged()
             .collect { page ->
                 latestChannelIds.getOrNull(page)?.let { channelId ->
-                    hideKeyboard()
-                    controller.selectChannel(channelId)
+                    if (channelId != latestSelection) {
+                        hideKeyboard()
+                        controller.selectChannel(channelId)
+                    }
                 }
             }
     }
@@ -265,17 +268,16 @@ internal fun PhoneChannelPager(
                         controller.openUserCard(message)
                     },
                     onScrollPositionChanged = controller::saveScrollPosition,
+                    loadThread = controller::storedThread,
+                    onOpenStoredMessage = controller::openSearchResult,
                     onLoadOlderHistory = { controller.loadOlderHistory(channel.id) },
                     onUserInteraction = hideKeyboard,
-                    unreadCount = channelAttention?.unreadCount ?: 0,
+                    unreadCount = channelAttention?.displayUnreadCount ?: 0,
                     navigationTargetMessageId = state.messageNavigationTargets[channel.id],
                     onNavigationConsumed = { messageId ->
                         controller.consumeMessageNavigation(channel.id, messageId)
                     },
-                    replyTargetMessageId = state.replyComposerTargets[channel.id],
-                    onReplyTargetConsumed = { messageId ->
-                        controller.consumeReplyComposerTarget(channel.id, messageId)
-                    },
+                    onReplyTargetChange = { controller.setReplyTarget(channel.id, it) },
                     onMarkRead = { controller.markChannelRead(channel.id) },
                     isReadActive = channel.id == channelIds.getOrNull(pagerState.settledPage) &&
                         channel.id in state.visibleChannelIds,
@@ -612,21 +614,20 @@ internal fun SplitPane(
                                 controller.saveScrollPosition(channelId, anchor, index, offset, atBottom)
                             }
                         },
+                        loadThread = controller::storedThread,
+                        onOpenStoredMessage = controller::openSearchResult,
                         onLoadOlderHistory = { controller.loadOlderHistory(channel.id) },
                         onUserInteraction = {
                             hideKeyboard()
                             controller.focusChatSplit(split.id)
                         },
                         filterQuery = split.filterQuery,
-                        unreadCount = attention?.unreadCount ?: 0,
+                        unreadCount = attention?.displayUnreadCount ?: 0,
                         navigationTargetMessageId = state.messageNavigationTargets[channel.id],
                         onNavigationConsumed = { messageId ->
                             controller.consumeMessageNavigation(channel.id, messageId)
                         },
-                        replyTargetMessageId = state.replyComposerTargets[channel.id],
-                        onReplyTargetConsumed = { messageId ->
-                            controller.consumeReplyComposerTarget(channel.id, messageId)
-                        },
+                        onReplyTargetChange = { controller.setReplyTarget(channel.id, it) },
                         onMarkRead = { controller.markChannelRead(channel.id) },
                         instanceKey = split.id,
                     )

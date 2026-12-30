@@ -8,6 +8,8 @@ import androidx.room.Transaction
 import androidx.room.RawQuery
 import androidx.sqlite.db.SupportSQLiteQuery
 
+data class StoredReplyLink(val id: String, val parentId: String?, val rootId: String?)
+
 @Dao
 abstract class ChatHistoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -126,6 +128,9 @@ abstract class ChatHistoryDao {
     )
     abstract suspend fun loadAttentionEntries(limit: Int): List<AttentionEntryEntity>
 
+    @Query("UPDATE attention_entries SET channel_id = :resolvedId WHERE channel_id = :oldId")
+    abstract suspend fun remapAttentionChannel(oldId: String, resolvedId: String)
+
     @Query("UPDATE attention_entries SET is_read = 1 WHERE is_read = 0")
     abstract suspend fun markAllAttentionRead()
 
@@ -234,6 +239,21 @@ abstract class ChatHistoryDao {
         limit: Int,
     ): List<MessageWithDetails>
 
+
+    @Query("""
+        SELECT id, reply_parent_message_id AS parentId, reply_thread_message_id AS rootId
+        FROM chat_messages WHERE channel_id = :channelId
+          AND (reply_parent_message_id IS NOT NULL OR reply_thread_message_id IS NOT NULL)
+    """)
+    abstract suspend fun replyLinks(channelId: String): List<StoredReplyLink>
+
+    @Transaction
+    @Query("""
+        SELECT * FROM chat_messages
+        WHERE channel_id = :channelId AND author_id = :viewerId AND is_system = 0
+        ORDER BY timestamp_millis DESC, id DESC
+    """)
+    abstract suspend fun viewerMessages(channelId: String, viewerId: String): List<MessageWithDetails>
 
     @RawQuery
     abstract suspend fun searchMessageIds(query: SupportSQLiteQuery): List<String>

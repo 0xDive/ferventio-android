@@ -291,4 +291,4 @@ private fun SharedThreadMessageRow(
 internal fun resolveSharedReplyThreadMessages(
     target: ChatMessage,
     messages: List<ChatMessage>,
-): List<ChatMessage> = ReplyThreadResolver.resolve(target, messages)
+): List<ChatMessage> = ReplyThreadResolver.resolve(target, messages).filterNot { it.isDeleted || it.isSystem }

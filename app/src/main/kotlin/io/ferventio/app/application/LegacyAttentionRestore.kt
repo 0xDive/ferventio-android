@@ -4,6 +4,22 @@ import io.ferventio.app.domain.AttentionEntry
 import io.ferventio.app.domain.ChannelAttention
 import io.ferventio.app.domain.ChatChannel
 
+internal data class LiveAttentionUpdate(val entry: AttentionEntry, val unreadDelta: Int)
+
+internal fun reconcileLiveAttention(
+    incoming: AttentionEntry,
+    entries: List<AttentionEntry>,
+): LiveAttentionUpdate {
+    val existing = entries.firstOrNull { it.messageId == incoming.messageId }
+        ?: return LiveAttentionUpdate(incoming, if (incoming.isRead) 0 else 1)
+    val merged = incoming.copy(
+        isRead = existing.isRead || incoming.isRead,
+        isDirectMention = existing.isDirectMention || incoming.isDirectMention,
+        isHighlight = existing.isHighlight || incoming.isHighlight,
+    )
+    return LiveAttentionUpdate(merged, if (!existing.isRead && merged.isRead) -1 else 0)
+}
+
 internal fun remapLegacyAttentionEntries(
     entries: List<AttentionEntry>,
     channels: List<ChatChannel>,

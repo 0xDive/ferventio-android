@@ -82,41 +82,43 @@ object EmoteCatalogRanking {
         providerId: String? = null,
         usageRanking: EmoteUsageRanking? = null,
     ): List<ThirdPartyEmoteAsset> {
-        val normalizedQuery = query.trim().lowercase()
-        if (normalizedQuery.isEmpty()) return emptyList()
+        val term = query.trim().lowercase()
+        if (term.isEmpty()) return emptyList()
         val usage = usageRanking?.usageByKey ?: buildUsageStats(recentEmoteKeys)
         if (limit <= 0) return emptyList()
-        val order = compareBy<EmoteCatalogSearchEntry> { entry ->
-            when {
-                entry.normalizedCode == normalizedQuery -> 0
-                entry.normalizedCode.startsWith(normalizedQuery) -> 1
-                else -> 2
+        return searchWithLayoutFallback(term) { normalizedQuery ->
+            val order = compareBy<EmoteCatalogSearchEntry> { entry ->
+                when {
+                    entry.normalizedCode == normalizedQuery -> 0
+                    entry.normalizedCode.startsWith(normalizedQuery) -> 1
+                    else -> 2
+                }
             }
-        }
-            .thenBy { if (it.asset.scope == EmoteScope.CHANNEL) 0 else 1 }
-            .thenBy { if (it.key in favoriteEmoteKeys) 0 else 1 }
-            .thenByDescending { usage[it.key]?.count ?: 0 }
-            .thenBy { usage[it.key]?.mostRecentIndex ?: Int.MAX_VALUE }
-            .thenBy { providerSortOrder(it.asset.provider) }
-            .thenBy { it.normalizedCode }
+                .thenBy { if (it.asset.scope == EmoteScope.CHANNEL) 0 else 1 }
+                .thenBy { if (it.key in favoriteEmoteKeys) 0 else 1 }
+                .thenByDescending { usage[it.key]?.count ?: 0 }
+                .thenBy { usage[it.key]?.mostRecentIndex ?: Int.MAX_VALUE }
+                .thenBy { providerSortOrder(it.asset.provider) }
+                .thenBy { it.normalizedCode }
 
-        // Keep only the visible results. Insert after equal entries to preserve catalog order.
-        val candidates = index.candidates(normalizedQuery)
-        val best = ArrayList<EmoteCatalogSearchEntry>(minOf(limit, candidates.size))
-        for (entry in candidates) {
-            if (providerId != null && entry.asset.provider != providerId) continue
-            if (normalizedQuery.length != 2 && !entry.normalizedCode.contains(normalizedQuery)) continue
-            if (best.size == limit && order.compare(entry, best.last()) >= 0) continue
-            var low = 0
-            var high = best.size
-            while (low < high) {
-                val mid = (low + high) ushr 1
-                if (order.compare(entry, best[mid]) < 0) high = mid else low = mid + 1
+            // Keep only the visible results. Insert after equal entries to preserve catalog order.
+            val candidates = index.candidates(normalizedQuery)
+            val best = ArrayList<EmoteCatalogSearchEntry>(minOf(limit, candidates.size))
+            for (entry in candidates) {
+                if (providerId != null && entry.asset.provider != providerId) continue
+                if (normalizedQuery.length != 2 && !entry.normalizedCode.contains(normalizedQuery)) continue
+                if (best.size == limit && order.compare(entry, best.last()) >= 0) continue
+                var low = 0
+                var high = best.size
+                while (low < high) {
+                    val mid = (low + high) ushr 1
+                    if (order.compare(entry, best[mid]) < 0) high = mid else low = mid + 1
+                }
+                if (best.size == limit) best.removeAt(best.lastIndex)
+                best.add(low, entry)
             }
-            if (best.size == limit) best.removeAt(best.lastIndex)
-            best.add(low, entry)
+            best.map { it.asset }
         }
-        return best.map { it.asset }
     }
 
     fun suggestions(
@@ -142,12 +144,14 @@ object EmoteCatalogRanking {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isEmpty()) return emptyList()
         val usage = buildUsageStats(recentEmoteKeys)
-        return catalog.asSequence()
-            .filter { it.code.contains(normalizedQuery, ignoreCase = true) }
-            .distinctBy { it.usageKey }
-            .sortedWith(searchComparator(normalizedQuery, usage, favoriteEmoteKeys))
-            .take(limit.coerceAtLeast(0))
-            .toList()
+        return searchWithLayoutFallback(normalizedQuery) { term ->
+            catalog.asSequence()
+                .filter { it.code.contains(term, ignoreCase = true) }
+                .distinctBy { it.usageKey }
+                .sortedWith(searchComparator(term, usage, favoriteEmoteKeys))
+                .take(limit.coerceAtLeast(0))
+                .toList()
+        }
     }
 
     fun recent(

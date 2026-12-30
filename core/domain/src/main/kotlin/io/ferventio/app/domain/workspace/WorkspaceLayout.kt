@@ -20,6 +20,7 @@ const val MAX_RECENT_CHANNELS = 12
 enum class MainSection {
     CHATS,
     MENTIONS,
+    BOOKMARKS,
     MODERATION,
     SEARCH,
     SETTINGS,

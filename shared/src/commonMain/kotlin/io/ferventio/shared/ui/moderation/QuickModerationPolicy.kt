@@ -1,6 +1,7 @@
 package io.ferventio.shared.ui.moderation
 
 import io.ferventio.app.domain.ChatMessage
+import io.ferventio.app.domain.OutgoingMessageState
 import io.ferventio.shared.settings.SharedLocalUiPreferences
 
 data class QuickModerationAvailability(
@@ -22,23 +23,20 @@ fun quickModerationAvailability(
     )
 }
 
-internal fun moderationTargets(
+fun moderationTargets(
     message: ChatMessage,
     ownUserId: String?,
     canModerate: Boolean,
 ): QuickModerationAvailability {
+    if (!canModerate || ownUserId.isNullOrBlank() || message.isDeleted || message.isSystem ||
+        message.outgoingState == OutgoingMessageState.SENDING || message.outgoingState == OutgoingMessageState.FAILED
+    ) return QuickModerationAvailability(false, false)
     val broadcaster = message.userId == message.channelId || message.badges.any { badge -> badge.setId == "broadcaster" }
     return QuickModerationAvailability(
-        canBan = canModerate &&
-            !message.isDeleted &&
-            !message.isSystem &&
-            message.userId.isNotBlank() &&
+        canBan = message.userId.isNotBlank() &&
             message.userId != ownUserId &&
             !broadcaster,
-        canDelete = canModerate &&
-            !message.isDeleted &&
-            !message.isSystem &&
-            message.id.isNotBlank() &&
-            !(message.serverMessageId ?: message.id).startsWith("local-"),
+        canDelete = message.id.isNotBlank() &&
+            !(message.serverMessageId?.takeIf(String::isNotBlank) ?: message.id).startsWith("local-"),
     )
 }

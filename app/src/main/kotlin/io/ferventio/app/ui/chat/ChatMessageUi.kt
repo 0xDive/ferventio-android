@@ -1,5 +1,7 @@
 package io.ferventio.app.ui
 
+import io.ferventio.app.twitch.chatPreview
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -192,6 +194,8 @@ import io.ferventio.app.domain.ChatFragment
 import io.ferventio.shared.ui.chat.ChatReplyPreview
 import io.ferventio.shared.ui.chat.ChatGif
 import io.ferventio.shared.ui.chat.QuickModerationButtons
+import io.ferventio.shared.ui.moderation.moderationTargets
+import io.ferventio.shared.settings.DEFAULT_MODERATION_HOLD_MS
 import io.ferventio.shared.ui.chat.chatMentionColor
 import io.ferventio.shared.ui.chat.chatRowPadding
 import io.ferventio.app.domain.ChatMessage
@@ -347,6 +351,7 @@ internal fun MessageRow(
     showDeletedMessageContent: Boolean,
     animateEmotes: Boolean,
     emoteScalePercent: Int,
+    fontRatio: Float = 1f,
     messageDensity: MessageDensity,
     chatNameStyle: ChatNameStyle,
     wrapMessageLines: Boolean,
@@ -358,11 +363,14 @@ internal fun MessageRow(
     ownUserId: String? = null,
     highlighted: Boolean = false,
     decoration: MessageDecoration = MessageDecoration(),
-    onNavigateToMessage: (String) -> Unit = {},
+    onNavigateToMessage: ((String) -> Unit)? = null,
     onOpenReplyThread: (ChatMessage) -> Unit = {},
     onRetry: (ChatMessage) -> Unit = {},
     onOpenActions: (ChatMessage) -> Unit = {},
     onReply: (ChatMessage) -> Unit,
+    swipeLabel: String? = null,
+    moderationHoldMillis: Long = DEFAULT_MODERATION_HOLD_MS,
+    previewStrings: AppResourceStrings? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     val openUserProfileByLogin = LocalOpenUserProfileByLogin.current
@@ -373,9 +381,12 @@ internal fun MessageRow(
     val deleted = message.isDeleted
     val isAnnouncement = message.type == ChatMessageType.ANNOUNCEMENT
     val isSystemLine = message.type in SYSTEM_MESSAGE_TYPES
-    val resolvedUserColor = remember(message.userId, message.color, hydratedUserColor) {
-        twitchUserColor(message.color ?: hydratedUserColor, message.userId)
-    }
+    val personal = LocalViewerNotes.current?.get(message.userId)
+    val alias = personal?.alias?.takeIf { it.isNotBlank() }
+    val resolvedUserColor = personal?.color?.let { chatMentionColor(it, MaterialTheme.colorScheme.background) }
+        ?: remember(message.userId, message.color, hydratedUserColor) {
+            twitchUserColor(message.color ?: hydratedUserColor, message.userId)
+        }
     val rowAlpha = if (deleted && showDeletedMessageContent) 0.42f else 1f
     val shownText = if (isAnnouncement) {
         message.notice?.userMessage
@@ -387,25 +398,18 @@ internal fun MessageRow(
             showDeletedMessageContent = showDeletedMessageContent,
         )
     }
-    val canReply = (!message.isSystem || isAnnouncement) && !message.isDeleted && message.id.isNotBlank()
+    val canReply = (!message.isSystem || isAnnouncement) && !message.isDeleted && message.id.isNotBlank() &&
+        message.outgoingState != OutgoingMessageState.SENDING && message.outgoingState != OutgoingMessageState.FAILED
     val isReplyToOwn = ownUserId != null &&
         message.userId != ownUserId &&
         message.reply?.parentUserId == ownUserId
-    val isBroadcaster = message.badges.any { badge -> badge.setId == "broadcaster" }
-    val canQuickBan = showQuickBanButton &&
-        canModerate &&
-        !message.isDeleted &&
-        !message.isSystem &&
-        message.userId.isNotBlank() &&
-        message.userId != ownUserId &&
-        !isBroadcaster
-    val canQuickDelete = showQuickDeleteButton &&
-        canModerate &&
-        !message.isDeleted &&
-        !message.isSystem &&
-        message.id.isNotBlank()
+    val targets = if (canModerate && (showQuickBanButton || showQuickDeleteButton)) {
+        moderationTargets(message, ownUserId, canModerate)
+    } else null
+    val canQuickBan = showQuickBanButton && targets?.canBan == true
+    val canQuickDelete = showQuickDeleteButton && targets?.canDelete == true
     val showQuickActionStrip = quickModerationStrings != null && (canQuickBan || canQuickDelete)
-    var pendingQuickAction by remember(message.id) { mutableStateOf<String?>(null) }
+    var pendingQuickAction by remember(message.id, message.userId, ownUserId, canQuickBan, canQuickDelete) { mutableStateOf<String?>(null) }
 
     var revealIgnored by remember(message.id, decoration.ignoreDisplayMode) { mutableStateOf(false) }
     if (decoration.isIgnored && !revealIgnored) {
@@ -487,6 +491,7 @@ internal fun MessageRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (canReply && swipeLabel != null) Modifier.replySwipe(message.id, swipeLabel, moderationHoldMillis) { onReply(message) } else Modifier)
             .measureMessageRender(message.id)
             .alpha(rowAlpha)
             .padding(
@@ -511,7 +516,8 @@ internal fun MessageRow(
                 author = localizedString("Ответ для @${author.removePrefix("@")}"),
                 body = reply.parentMessageBody,
                 threadLabel = localizedString("Открыть ветку ответов"),
-                onParent = { onNavigateToMessage(reply.parentMessageId) },
+                parentLabel = if (onNavigateToMessage != null) localizedString("Перейти к исходному сообщению") else null,
+                onParent = { onNavigateToMessage?.invoke(reply.parentMessageId) },
                 onThread = { onOpenReplyThread(message) },
                 highlighted = isReplyToOwn,
             )
@@ -540,6 +546,7 @@ internal fun MessageRow(
             useFragments,
             renderedGroupsByBaseIndex,
             skippedFragmentIndices,
+            alias,
             lineUserColor,
             lineTimestampColor,
             lineTextColor,
@@ -563,6 +570,7 @@ internal fun MessageRow(
                 textColor = lineTextColor,
                 accentColor = lineAccentColor,
                 nameStyle = chatNameStyle,
+                alias = alias,
                 mentionColor = chatMentionColor(mentionColorArgb, colorScheme.background),
             )
         }
@@ -708,8 +716,13 @@ internal fun MessageRow(
                         line.emoteRanges,
                         line.linkRanges,
                     ) {
+                        var start = androidx.compose.ui.geometry.Offset.Zero
+                        val slop = viewConfiguration.touchSlop
                         detectTapGestures(
+                            onPress = { start = it },
                             onTap = { position ->
+                                // A split without a pager may leave horizontal drags unconsumed.
+                                if ((position - start).getDistance() > slop) return@detectTapGestures
                                 val offset = textLayoutResult.value?.getOffsetForPosition(position) ?: -1
                                 val link = line.linkRanges.firstOrNull { offset in it.range }
                                 val mention = ChatMentionParser.findAt(line.text.text, offset)
@@ -737,9 +750,15 @@ internal fun MessageRow(
                 maxLines = if (wrapMessageLines) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = MaterialTheme.typography.bodyMedium.fontSize * fontRatio,
                     lineHeight = 1.35.em,
                 ),
             )
+        }
+
+        if (previewStrings != null && !deleted && !message.isSystem && line.linkRanges.isNotEmpty()) {
+            val preview = remember(line.linkRanges) { line.linkRanges.firstNotNullOfOrNull { chatPreview(it.url) } }
+            if (preview != null) ChatPreviewCard(preview, previewStrings)
         }
 
         quickModerationStrings?.let { strings ->

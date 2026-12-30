@@ -29,6 +29,7 @@ class SecureTokenStore(context: Context) {
         val encrypted = cipher.doFinal(payload)
         check(
             preferences.edit()
+                .remove(KEY_REAUTHORIZATION)
                 .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
                 .commit(),
@@ -61,14 +62,22 @@ class SecureTokenStore(context: Context) {
             AuthSessionPayloadCodec.decode(
                 cipher.doFinal(Base64.decode(encryptedBase64, Base64.NO_WRAP)),
             )
-        }.onFailure {
+        }.getOrElse {
             clearAndDeleteKeys()
-        }.getOrNull()?.takeIf {
+            return null
+        }.takeIf {
             it.backendCredential.expiresAtEpochMillis > System.currentTimeMillis()
         } ?: run {
-            clear()
+            requireReauthorization()
             null
         }
+    }
+
+    val reauthorizationRequired: Boolean
+        get() = preferences.getBoolean(KEY_REAUTHORIZATION, false)
+
+    fun requireReauthorization() {
+        preferences.edit().clear().putBoolean(KEY_REAUTHORIZATION, true).commit()
     }
 
     fun clear() {
@@ -76,7 +85,7 @@ class SecureTokenStore(context: Context) {
     }
 
     private fun clearAndDeleteKeys() {
-        clear()
+        requireReauthorization()
         runCatching { keyStore.deleteEntry(KEY_ALIAS) }
         runCatching { keyStore.deleteEntry(LEGACY_KEY_ALIAS) }
     }
@@ -107,6 +116,7 @@ class SecureTokenStore(context: Context) {
         const val KEY_ALIAS = "ferventio_backend_session_v1"
         const val LEGACY_KEY_ALIAS = "ferventio_twitch_oauth"
         const val KEY_CIPHERTEXT = "ciphertext"
+        const val KEY_REAUTHORIZATION = "reauthorization_required"
         const val KEY_IV = "iv"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

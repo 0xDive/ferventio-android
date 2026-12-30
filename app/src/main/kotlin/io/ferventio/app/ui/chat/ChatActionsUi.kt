@@ -44,6 +44,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import io.ferventio.app.data.canBookmark
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Code
@@ -310,6 +313,7 @@ internal fun MessageActionsSheet(
         !message.isDeleted &&
         message.id.isNotBlank()
     var confirmDelete by remember { mutableStateOf(false) }
+    val bookmarks = LocalBookmarks.current
     val messageLabel = localizedString("Сообщение")
     val emptyMessageLabel = localizedString("Сообщение без текста")
 
@@ -322,6 +326,7 @@ internal fun MessageActionsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = 8.dp),
         ) {
             Column(
@@ -369,6 +374,17 @@ internal fun MessageActionsSheet(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     title = "Перейти к исходному сообщению",
                     onClick = navigate,
+                )
+            }
+            if (message.canBookmark && bookmarks != null) {
+                val saved = bookmarks.contains(message)
+                MessageActionRow(
+                    icon = if (saved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    title = bookmarks.actionLabel(saved),
+                    onClick = {
+                        bookmarks.toggle(message)
+                        onDismiss()
+                    },
                 )
             }
             MessageActionRow(

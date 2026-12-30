@@ -1,5 +1,6 @@
 package io.ferventio.app.ui
 
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.ferventio.app.R
 import io.ferventio.app.application.FerventioController
 import io.ferventio.app.domain.FerventioUiState
 import io.ferventio.app.domain.NotificationEventType
@@ -41,6 +43,7 @@ internal fun NotificationSettingsContent(
     onReconnectPush: () -> Unit,
 ) {
     val context = LocalContext.current
+    val strings = rememberAppResourceStrings(state.appLanguage)
     var expandedChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(state.notificationPreferences) {
         val cleaned = state.notificationPreferences.clearExpiredChannelMutes(
@@ -59,10 +62,10 @@ internal fun NotificationSettingsContent(
         }
     }
 
-    SettingsSection("Push-уведомления") {
+    SettingsSection("Push-уведомления", spacing = 0.dp) {
         SettingsSwitchRow(
             title = "Все уведомления",
-            description = "Мастер-переключатель. Индивидуальные правила событий и каналов сохраняются и применятся снова после включения.",
+            description = strings.string(R.string.alerts_master),
             checked = state.notificationPreferences.enabled,
             onCheckedChange = { enabled ->
                 controller.setNotificationPreferences(
@@ -71,39 +74,106 @@ internal fun NotificationSettingsContent(
             },
         )
 
-        LocalizedText("События", fontWeight = FontWeight.SemiBold)
-        NotificationEventType.entries.forEach { event ->
-            SettingsSwitchRow(
-                title = notificationEventTitle(event),
-                description = "Глобальное правило; канал может переопределить его ниже.",
-                checked = state.notificationPreferences.isEnabled(
-                    ruleId = event.ruleId,
-                    legacyDefault = legacyDefault,
-                ),
-                onCheckedChange = { enabled ->
-                    when (event) {
-                        NotificationEventType.REPLY ->
-                            controller.setReplyNotificationsEnabled(enabled)
-                        NotificationEventType.AUTOMOD_HOLD ->
-                            controller.setAutoModNotificationsEnabled(enabled)
-                        else -> controller.setNotificationPreferences(
-                            state.notificationPreferences.withGlobalEvent(
-                                event.ruleId,
-                                enabled,
-                            ),
-                        )
-                    }
-                },
-            )
+        var showSchedule by rememberSaveable { mutableStateOf(false) }
+        TextButton(onClick = { showSchedule = !showSchedule }) {
+            VerbatimText(strings.string(if (showSchedule) R.string.alerts_collapse else R.string.alerts_options))
         }
-
-        if (state.channels.isNotEmpty()) {
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.padding(vertical = 8.dp),
+        if (showSchedule) {
+            val alerts = state.deviceAlerts
+            SettingsSwitchRow(
+                title = strings.string(R.string.alerts_favorites),
+                description = strings.string(
+                    if (alerts.favoritesOnly && state.channels.none { it.id in state.pinnedChannelIds }) {
+                        R.string.alerts_pin_first
+                    } else R.string.alerts_favorites_description,
+                ),
+                checked = alerts.favoritesOnly,
+                onCheckedChange = { controller.setDeviceAlerts(alerts.copy(favoritesOnly = it)) },
             )
-            LocalizedText("Настройки по каналам", fontWeight = FontWeight.SemiBold)
-            state.channels.forEach { channel ->
+            SettingsSwitchRow(
+                title = strings.string(R.string.alerts_quiet),
+                description = strings.string(R.string.alerts_quiet_description),
+                checked = alerts.quietEnabled,
+                onCheckedChange = { controller.setDeviceAlerts(alerts.copy(quietEnabled = it)) },
+            )
+            if (alerts.quietEnabled) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    listOf(true, false).forEach { start ->
+                        val minute = if (start) alerts.startMinute else alerts.endMinute
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                TimePickerDialog(context, { _, h, m ->
+                                    val value = h * 60 + m
+                                    controller.setDeviceAlerts(
+                                        if (start) alerts.copy(startMinute = value) else alerts.copy(endMinute = value),
+                                    )
+                                }, minute / 60, minute % 60, true).show()
+                            },
+                        ) {
+                            VerbatimText(strings.string(
+                                if (start) R.string.alerts_start else R.string.alerts_end, minute / 60, minute % 60,
+                            ))
+                        }
+                    }
+                }
+                if (alerts.startMinute == alerts.endMinute) {
+                    VerbatimText(
+                        strings.string(R.string.alerts_all_day),
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        var showChannels by rememberSaveable { mutableStateOf(false) }
+        if (state.channels.isNotEmpty()) {
+            ChoiceButtons(
+                values = listOf(false, true),
+                selected = showChannels,
+                label = { if (it) "Каналы" else "События" },
+                onSelect = { showChannels = it },
+            )
+        } else {
+            LocalizedText("События", fontWeight = FontWeight.SemiBold)
+        }
+        if (!showChannels || state.channels.isEmpty()) {
+            VerbatimText(
+                strings.string(R.string.alerts_global_rule),
+                modifier = Modifier.padding(vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            NotificationEventType.entries.forEach { event ->
+                SettingsSwitchRow(
+                    title = notificationEventTitle(event),
+                    description = "",
+                    checked = state.notificationPreferences.isEnabled(
+                        ruleId = event.ruleId,
+                        legacyDefault = legacyDefault,
+                    ),
+                    onCheckedChange = { enabled ->
+                        when (event) {
+                            NotificationEventType.REPLY ->
+                                controller.setReplyNotificationsEnabled(enabled)
+                            NotificationEventType.AUTOMOD_HOLD ->
+                                controller.setAutoModNotificationsEnabled(enabled)
+                            else -> controller.setNotificationPreferences(
+                                state.notificationPreferences.withGlobalEvent(
+                                    event.ruleId,
+                                    enabled,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        } else {
+            state.channels.sortedByDescending { it.id in state.pinnedChannelIds }.forEach { channel ->
                 val custom = channel.id in state.notificationPreferences.channelOverrides
                 SettingsSwitchRow(
                     title = "#${channel.displayName}: индивидуальные настройки",

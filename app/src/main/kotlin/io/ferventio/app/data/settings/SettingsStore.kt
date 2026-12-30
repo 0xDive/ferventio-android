@@ -7,6 +7,7 @@ import io.ferventio.app.domain.ChatNameStyle
 import io.ferventio.app.domain.MessageDensity
 import io.ferventio.app.domain.MentionColors
 import io.ferventio.app.domain.NotificationPreferences
+import io.ferventio.app.domain.DeviceAlerts
 import io.ferventio.app.domain.HighlightRule
 import io.ferventio.app.domain.IgnoreRule
 import io.ferventio.app.domain.MessageRuleCodec
@@ -34,6 +35,7 @@ internal const val FERVENTIO_REPEAT_COLLAPSE_KEY = "repeat_collapse_enabled"
 
 class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
+    internal val bookmarks by lazy { MessageBookmarks(appContext) }
     private val preferences = appContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
     private val deviceSecretStore = DeviceSecretStore(appContext)
     private var syncNotificationsSuppressed = 0
@@ -262,6 +264,20 @@ class SettingsStore(context: Context) {
         get() = preferences.getBoolean(KEY_AUTOMOD_NOTIFICATIONS_ENABLED, true)
         set(value) = preferences.edit().putBoolean(KEY_AUTOMOD_NOTIFICATIONS_ENABLED, value).apply()
 
+    var deviceAlerts: DeviceAlerts
+        get() = DeviceAlerts(
+            favoritesOnly = preferences.getBoolean("alerts_favorites_only", false),
+            quietEnabled = preferences.getBoolean("alerts_quiet_enabled", false),
+            startMinute = preferences.getInt("alerts_quiet_start", 22 * 60),
+            endMinute = preferences.getInt("alerts_quiet_end", 8 * 60),
+        )
+        set(value) = preferences.edit()
+            .putBoolean("alerts_favorites_only", value.favoritesOnly)
+            .putBoolean("alerts_quiet_enabled", value.quietEnabled)
+            .putInt("alerts_quiet_start", value.startMinute)
+            .putInt("alerts_quiet_end", value.endMinute)
+            .apply()
+
     var notificationPreferences: NotificationPreferences
         get() = NotificationPreferencesCodec.decode(
             preferences.getString(KEY_NOTIFICATION_PREFERENCES_JSON, null),
@@ -274,12 +290,13 @@ class SettingsStore(context: Context) {
             .apply()
 
     fun notificationEnabled(ruleId: String, channelId: String? = null): Boolean =
-        notificationPreferences.isDeliveryEnabled(
-            ruleId = ruleId,
-            channelId = channelId,
-            nowEpochMillis = System.currentTimeMillis(),
-            legacyDefault = ::legacyNotificationDefault,
-        )
+        (ruleId != "stream_online" || deviceAlerts.allowsStream(channelId, pinnedChannelIds)) &&
+            notificationPreferences.isDeliveryEnabled(
+                ruleId = ruleId,
+                channelId = channelId,
+                nowEpochMillis = System.currentTimeMillis(),
+                legacyDefault = ::legacyNotificationDefault,
+            )
 
     fun enabledNotificationRules(channelIds: Iterable<String>): List<String> =
         notificationPreferences.enabledRuleIds(
@@ -364,6 +381,14 @@ class SettingsStore(context: Context) {
             if (value.isNullOrBlank()) remove(KEY_PUSH_LAST_EVENT_ID)
             else putString(KEY_PUSH_LAST_EVENT_ID, value)
         }.apply()
+
+    var recentNotificationKeys: List<String>
+        get() = preferences.getString(KEY_RECENT_NOTIFICATION_KEYS, null)?.let { raw ->
+            runCatching { Json.decodeFromString<List<String>>(raw) }.getOrNull()
+        }.orEmpty()
+        set(value) = preferences.edit()
+            .putString(KEY_RECENT_NOTIFICATION_KEYS, Json.encodeToString(value))
+            .apply()
 
     var pushRecentEventIds: List<String>
         get() = preferences.getString(KEY_PUSH_RECENT_EVENT_IDS, null)
@@ -679,6 +704,7 @@ class SettingsStore(context: Context) {
         const val KEY_PUSH_ENABLED = "push_enabled"
         const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
         const val KEY_PUSH_LAST_EVENT_ID = "push_last_event_id"
+        const val KEY_RECENT_NOTIFICATION_KEYS = "recent_notification_keys"
         const val KEY_PUSH_RECENT_EVENT_IDS = "push_recent_event_ids"
         const val KEY_PUSH_LAST_CONNECTED_AT = "push_last_connected_at"
         const val KEY_PUSH_LAST_HEARTBEAT_AT = "push_last_heartbeat_at"

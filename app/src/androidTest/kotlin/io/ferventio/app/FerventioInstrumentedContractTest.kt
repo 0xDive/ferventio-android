@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.ferventio.app.crash.CrashReporter
 import io.ferventio.app.data.SecureTokenStore
 import io.ferventio.app.data.SettingsStore
+import io.ferventio.app.domain.BackendSessionCredential
 import io.ferventio.app.domain.ConnectionStatus
 import io.ferventio.app.domain.FerventioUiState
 import org.junit.After
@@ -61,6 +62,25 @@ class FerventioInstrumentedContractTest {
         assertFalse(state.reauthorizationRequired)
         assertTrue(state.channels.isEmpty())
         assertEquals(ConnectionStatus.DISCONNECTED, state.connectionStatus)
+    }
+
+    @Test
+    fun expiredSessionRestoresChannelsAndReminderUntilExplicitLogout() {
+        resetToAnonymous(listOf("twitchdev"))
+        SecureTokenStore(context).save(
+            BackendSessionCredential("https://auth.example.test", "expired-test-session", 1L),
+            accessLease = null,
+        )
+        controller.bootstrap()
+        val restored = awaitState { !it.isBootstrapping && it.reauthorizationRequired }
+        assertTrue(restored.isAnonymous)
+        assertEquals(listOf("twitchdev"), restored.channels.map { it.login })
+        assertNull(SecureTokenStore(context).load())
+        assertTrue(SecureTokenStore(context).reauthorizationRequired)
+
+        controller.logout()
+        awaitState { !it.isBootstrapping && !it.reauthorizationRequired }
+        assertFalse(SecureTokenStore(context).reauthorizationRequired)
     }
 
     @Test

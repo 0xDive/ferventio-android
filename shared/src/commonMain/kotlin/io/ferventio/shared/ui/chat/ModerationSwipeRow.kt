@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
@@ -32,6 +34,7 @@ import io.ferventio.shared.generated.resources.Res
 import io.ferventio.shared.generated.resources.automod_approve
 import io.ferventio.shared.generated.resources.automod_deny
 import io.ferventio.shared.generated.resources.quick_moderation_cancel
+import io.ferventio.shared.settings.DEFAULT_MODERATION_HOLD_MS
 import io.ferventio.shared.settings.ModerationSwipes
 import io.ferventio.shared.settings.SwipeAction
 import io.ferventio.shared.ui.app.label
@@ -47,8 +50,9 @@ internal fun swipeStep(distanceDp: Float, count: Int, travelDp: Float = Float.MA
     return ((distanceDp - 48f) / spacing).toInt().coerceAtMost(count - 1)
 }
 
-internal fun claimsHorizontalDrag(dx: Float, dy: Float, elapsedMillis: Long, autoMod: Boolean): Boolean =
-    abs(dx) > abs(dy) * 1.5f && (autoMod || elapsedMillis >= 160L)
+internal fun claimsHorizontalDrag(
+    dx: Float, dy: Float, elapsedMillis: Long, autoMod: Boolean, holdMillis: Long = DEFAULT_MODERATION_HOLD_MS,
+): Boolean = abs(dx) > abs(dy) * 1.5f && (autoMod || elapsedMillis >= holdMillis)
 
 @Composable
 fun ModerationSwipeRow(
@@ -74,20 +78,21 @@ fun ModerationSwipeRow(
         if (targets.canDelete && targets.canBan) steps else steps.takeWhile(::allowed)
     val left = available(swipes.left)
     val right = available(swipes.right)
-    var pending by remember(message.id, ownUserId, swipes) { mutableStateOf<SwipeAction?>(null) }
+    var pending by remember(message.id, message.userId, ownUserId, swipes, targets) { mutableStateOf<SwipeAction?>(null) }
     SwipeRow(
         left = left,
         right = right,
         autoMod = false,
+        holdMillis = swipes.holdMillis,
         label = { it.label() },
-        onCommit = { if (confirm) pending = it else onAction(it) },
+        onCommit = { if (allowed(it)) { if (confirm) pending = it else onAction(it) } },
         content = content,
     )
     pending?.takeIf(::allowed)?.let { action ->
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text(action.label()) },
-            text = { Text("@${message.userLogin.ifBlank { message.userDisplayName }}\n${message.text}", maxLines = 4) },
+            text = { Text("@${message.userLogin.ifBlank { message.userDisplayName }} · #${message.channelLogin}\n${message.text}", maxLines = 4) },
             confirmButton = {
                 TextButton(onClick = { pending = null; onAction(action) }) { Text(action.label()) }
             },
@@ -118,13 +123,28 @@ fun AutoModSwipeRow(
     )
 }
 
+// This uses exactly the chat gesture recognizer, with a local result instead of a moderation command.
+@Composable
+internal fun PracticeSwipeRow(
+    swipes: ModerationSwipes,
+    onResult: (SwipeAction?) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    SwipeRow(
+        left = swipes.left, right = swipes.right, autoMod = false, holdMillis = swipes.holdMillis,
+        label = { it.label() }, onCommit = onResult, onDragStart = { onResult(null) }, content = content,
+    )
+}
+
 @Composable
 private fun <T : Any> SwipeRow(
     left: List<T>,
     right: List<T>,
     autoMod: Boolean,
+    holdMillis: Long = DEFAULT_MODERATION_HOLD_MS,
     label: @Composable (T) -> String,
     onCommit: (T) -> Unit,
+    onDragStart: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     if (left.isEmpty() && right.isEmpty()) {
@@ -132,13 +152,15 @@ private fun <T : Any> SwipeRow(
         return
     }
     val commit by rememberUpdatedState(onCommit)
+    val start by rememberUpdatedState(onDragStart)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current.density
+    var previewWidth by remember { mutableIntStateOf(0) }
     var offset by remember { mutableFloatStateOf(0f) }
     var dragDirection by remember { mutableStateOf(0) }
     var selected by remember { mutableStateOf<T?>(null) }
     Box(
-        Modifier.fillMaxWidth().pointerInput(left, right, autoMod, density) {
+        Modifier.fillMaxWidth().pointerInput(left, right, autoMod, density, holdMillis) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 // Leave edge swipes to the system and the channel pager, including on AutoMod cards.
@@ -154,9 +176,10 @@ private fun <T : Any> SwipeRow(
                             if (!change.pressed) break
                             if (delta.getDistance() < viewConfiguration.touchSlop) continue
                             val elapsed = change.uptimeMillis - down.uptimeMillis
-                            if (!claimsHorizontalDrag(delta.x, delta.y, elapsed, autoMod)) break
+                            if (!claimsHorizontalDrag(delta.x, delta.y, elapsed, autoMod, holdMillis)) break
                             direction = if (delta.x > 0) 1 else -1
                             if ((if (direction > 0) right else left).isEmpty()) break
+                            start?.invoke()
                             dragDirection = direction
                         }
                         change.consume()
@@ -165,15 +188,16 @@ private fun <T : Any> SwipeRow(
                         val travel = if (direction > 0) size.width - down.position.x else down.position.x
                         val step = swipeStep(distance / density, actions.size, travel / density)
                         val next = step?.let(actions::get)
+                        // Never escalate to a different step on the release event alone.
+                        if (!change.pressed) {
+                            if (next != null && next == selected) commit(next)
+                            break
+                        }
                         if (next != selected && next != null) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         selected = next
                         offset = direction * distance.coerceAtMost(200.dp.toPx())
-                        if (!change.pressed) {
-                            if (next != null) commit(next)
-                            break
-                        }
                     }
                 } finally {
                     selected = null
@@ -183,15 +207,21 @@ private fun <T : Any> SwipeRow(
             }
         }.then(if (dragDirection == 0) Modifier else Modifier.clipToBounds()),
     ) {
-        val translation = if (dragDirection == 0) Modifier else Modifier.offset { IntOffset(offset.roundToInt(), 0) }
+        val translation = if (dragDirection == 0) Modifier else Modifier.offset {
+            val space = if (selected == null) 0 else previewWidth + 8.dp.roundToPx()
+            IntOffset(dragDirection * maxOf(abs(offset).roundToInt(), space), 0)
+        }
         Box(translation) { content() }
         selected?.let { action ->
+            val options = if (dragDirection > 0) right else left
+            val step = if (options.size > 1) "${options.indexOf(action) + 1}/${options.size} · " else ""
             Text(
-                text = label(action),
+                text = step + label(action),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
                     .align(if (dragDirection > 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .onSizeChanged { previewWidth = it.width }
                     .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small)
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )

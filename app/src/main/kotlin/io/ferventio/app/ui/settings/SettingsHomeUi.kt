@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
@@ -154,7 +155,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -256,7 +256,7 @@ internal fun SettingsHomePage(
             .navigationBarsPadding()
             .testTag(SETTINGS_HOME_LIST_TEST_TAG),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 6.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "settings-chat") {
             SettingsHomeGroup(strings.settingsChatGroup) {
@@ -272,6 +272,13 @@ internal fun SettingsHomePage(
                     title = strings.inputAndBehavior,
                     summary = strings.inputAndBehaviorSummary,
                     onClick = { onOpen(SettingsPage.CHAT) },
+                )
+                SettingsGroupDivider()
+                SettingsMenuRow(
+                    icon = Icons.Default.Gavel,
+                    title = strings.quickModeration,
+                    summary = resources.string(R.string.quick_mod_summary),
+                    onClick = { onOpen(SettingsPage.QUICK_MODERATION) },
                 )
                 SettingsGroupDivider()
                 SettingsMenuRow(
@@ -428,7 +435,8 @@ internal fun LanguageSelectionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -488,6 +496,7 @@ internal fun SettingsMenuRow(
     onClick: () -> Unit,
 ) {
     SharedSettingsMenuRow(
+        compact = true,
         icon = icon,
         title = localizedString(title),
         summary = summary?.let { localizedString(it) },
@@ -512,26 +521,28 @@ internal fun SettingsSwitchRow(
                 role = Role.Switch,
                 onValueChange = onCheckedChange,
             )
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-            .heightIn(min = 56.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 10.dp, vertical = if (description.isBlank()) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             LocalizedText(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
             )
-            LocalizedText(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
-            )
+            if (description.isNotBlank()) {
+                LocalizedText(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = MaterialTheme.typography.bodySmall.lineHeight,
+                )
+            }
         }
         Switch(
             checked = checked,
@@ -575,6 +586,7 @@ internal fun formatSyncTimestamp(value: String): String = runCatching {
 @Composable
 internal fun SettingsSection(
     title: String,
+    spacing: androidx.compose.ui.unit.Dp = 4.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -584,8 +596,8 @@ internal fun SettingsSection(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
             LocalizedText(
                 title,
@@ -595,15 +607,6 @@ internal fun SettingsSection(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             )
             content()
-            if (title == "Поле ввода") {
-                val quickModerationPreference = rememberQuickModerationPreferenceState()
-                SettingsSwitchRow(
-                    title = stringResource(R.string.ferventio_moderation_confirm_actions_setting),
-                    description = stringResource(R.string.ferventio_moderation_confirm_actions_setting_summary),
-                    checked = quickModerationPreference.confirmActions,
-                    onCheckedChange = quickModerationPreference::setConfirmActions,
-                )
-            }
         }
     }
 }

@@ -8,6 +8,9 @@ service.
 ## Data flow
 
 1. Opening or making a channel visible schedules one request for its Twitch login.
+   After an IRC or EventSub interruption, the connected event refreshes visible and selected
+   channels. Other channels refresh when opened. Backgrounding cancels outstanding requests.
+   Returning to the foreground can refresh snapshots older than one minute.
 2. The client requests up to 100 raw IRC rows from the configured Recent Messages endpoint.
 3. `TwitchIrcParser` parses the snapshot through the same message rules used by the live IRC
    transport, including Twitch emotes, replies, actions, channel-point messages and moderation

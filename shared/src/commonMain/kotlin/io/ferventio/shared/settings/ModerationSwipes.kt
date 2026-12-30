@@ -2,6 +2,8 @@ package io.ferventio.shared.settings
 
 const val MODERATION_SWIPES_KEY = "moderation_swipes"
 val swipeTimeoutRange = 1..1_209_600
+const val DEFAULT_MODERATION_HOLD_MS = 160L
+val moderationHoldOptions = listOf(DEFAULT_MODERATION_HOLD_MS, 240L, 320L)
 
 sealed interface SwipeAction {
     data object Delete : SwipeAction
@@ -15,8 +17,14 @@ data class ModerationSwipes(
     val enabled: Boolean = false,
     val left: List<SwipeAction> = listOf(SwipeAction.Delete, SwipeAction.Ban),
     val right: List<SwipeAction> = listOf(1, 10, 60, 300, 600).map { SwipeAction.Timeout(it) },
+    val holdMillis: Long = DEFAULT_MODERATION_HOLD_MS,
 ) {
-    fun encode(): String = listOf(enabled.toString(), encodeSide(left), encodeSide(right)).joinToString("|")
+    init { require(holdMillis in moderationHoldOptions) }
+
+    fun encode(): String {
+        val actions = listOf(enabled.toString(), encodeSide(left), encodeSide(right)).joinToString("|")
+        return if (holdMillis == DEFAULT_MODERATION_HOLD_MS) actions else "$actions|$holdMillis"
+    }
 
     private fun encodeSide(actions: List<SwipeAction>) = actions.joinToString(",") {
         when (it) {
@@ -29,11 +37,14 @@ data class ModerationSwipes(
     companion object {
         fun decode(raw: String?): ModerationSwipes {
             val parts = raw?.split('|') ?: return ModerationSwipes()
-            if (parts.size != 3) return ModerationSwipes()
+            if (parts.size !in 3..4) return ModerationSwipes()
+            val hold = if (parts.size == 3) DEFAULT_MODERATION_HOLD_MS else
+                parts[3].toLongOrNull()?.takeIf(moderationHoldOptions::contains) ?: return ModerationSwipes()
             return ModerationSwipes(
                 enabled = parts[0].toBooleanStrictOrNull() ?: return ModerationSwipes(),
                 left = decodeSide(parts[1]) ?: return ModerationSwipes(),
                 right = decodeSide(parts[2]) ?: return ModerationSwipes(),
+                holdMillis = hold,
             )
         }
 

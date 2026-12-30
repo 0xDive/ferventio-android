@@ -5,6 +5,27 @@ import org.junit.Test
 
 class EmoteCatalogRankingTest {
     @Test
+    fun wrongLayoutUsesTheSameRankingAndProviderFilter() {
+        val kappa = asset("1", "Kappa")
+        val prefix = asset("2", "KappaPride")
+        val catalog = listOf(prefix, kappa)
+        val index = EmoteCatalogRanking.buildSearchIndex(catalog)
+        assertEquals(listOf(kappa, prefix), EmoteCatalogRanking.suggestions("hey Лфззф", catalog, emptyList()))
+        assertEquals(listOf(kappa), EmoteCatalogRanking.search("Лфззф", index, emptyList(), limit = 1))
+        assertEquals(emptyList<ThirdPartyEmoteAsset>(), EmoteCatalogRanking.search(
+            "Лфззф", index, emptyList(), limit = 2, providerId = "bttv",
+        ))
+    }
+
+    @Test
+    fun literalMatchesWinAndEnglishKeysCanFindRussianCodes() {
+        val russian = asset("1", "Привет")
+        val literal = asset("2", "Ghbdtn")
+        assertEquals(listOf(russian), EmoteCatalogRanking.suggestions("Ghbdtn", listOf(russian), emptyList()))
+        assertEquals(listOf(literal), EmoteCatalogRanking.suggestions("Ghbdtn", listOf(russian, literal), emptyList()))
+    }
+
+    @Test
     fun exactMatchComesBeforePrefixAndContainsMatches() {
         val exact = asset("1", "GAGAGA")
         val prefix = asset("2", "GAGAGAZoom")

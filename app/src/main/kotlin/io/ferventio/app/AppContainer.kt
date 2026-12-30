@@ -19,6 +19,7 @@ import io.ferventio.app.emote.EmoteRepository
 import io.ferventio.app.network.FerventioBackendClient
 import io.ferventio.app.network.NetworkMonitor
 import io.ferventio.app.push.PushCoordinator
+import io.ferventio.app.push.restrictStreamAlerts
 import io.ferventio.app.push.PushRegistrationContext
 import io.ferventio.shared.push.PushNotificationPolicy
 import io.ferventio.shared.settings.SharedAppPreferences
@@ -108,19 +109,18 @@ class AppContainer(context: Context) {
                 autoModNotificationsEnabled = state.moderation.autoModNotificationsEnabled,
                 notificationPreferences = state.notificationPreferences,
             )
+            // Channel overrides must never turn on an event for unrelated channels.
+            val rules = pushNotificationPolicy.enabledRules(notificationPreferences, emptyList())
+            val overrides = pushNotificationPolicy.channelRuleOverrides(notificationPreferences, channelIds)
             PushRegistrationContext(
                 userId = state.session?.userId,
                 userLogin = state.session?.login,
                 channelIds = channelIds,
                 moderatorChannelIds = state.moderatedChannelIds.filter(String::isNotBlank).distinct(),
-                notificationRules = pushNotificationPolicy.enabledRules(
-                    preferences = notificationPreferences,
-                    channelIds = channelIds,
-                ),
-                notificationChannelRules = pushNotificationPolicy.channelRuleOverrides(
-                    preferences = notificationPreferences,
-                    channelIds = channelIds,
-                ),
+                notificationRules = rules,
+                notificationChannelRules = if (state.deviceAlerts.favoritesOnly) {
+                    restrictStreamAlerts(channelIds, state.pinnedChannelIds.toSet(), rules, overrides)
+                } else overrides,
                 notificationChannelMutedUntilEpochMillis =
                     pushNotificationPolicy.channelMutedUntilEpochMillis(
                         preferences = notificationPreferences,
@@ -149,6 +149,7 @@ class AppContainer(context: Context) {
                         userId = state.session?.userId,
                         userLogin = state.session?.login,
                         channels = state.channels,
+                        streamFavorites = state.pinnedChannelIds.toSet().takeIf { state.deviceAlerts.favoritesOnly },
                         moderatedChannelIds = state.moderatedChannelIds,
                         notificationPreferences = state.notificationPreferences,
                         replyNotificationsEnabled = state.replyNotificationsEnabled,
@@ -188,6 +189,7 @@ class AppContainer(context: Context) {
         val userId: String?,
         val userLogin: String?,
         val channels: List<ChatChannel>,
+        val streamFavorites: Set<String>?,
         val moderatedChannelIds: Set<String>,
         val notificationPreferences: NotificationPreferences,
         val replyNotificationsEnabled: Boolean,

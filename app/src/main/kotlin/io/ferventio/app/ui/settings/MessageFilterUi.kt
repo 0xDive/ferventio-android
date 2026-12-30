@@ -89,7 +89,7 @@ internal fun MessageFilterSettings(
             .toList()
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LocalizedText(
             "Фильтры компилируются один раз и затем применяются к сообщениям. Строковые сравнения без regex не учитывают регистр.",
             style = MaterialTheme.typography.bodySmall,
@@ -221,7 +221,7 @@ private fun SavedFilterEditorDialog(
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 560.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 item {
                     OutlinedTextField(
@@ -318,7 +318,7 @@ internal fun SplitFilterEditorDialog(
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 580.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 if (savedFilters.isNotEmpty()) {
                     item {

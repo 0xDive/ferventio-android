@@ -28,7 +28,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -101,8 +100,7 @@ class FerventioPushConnectionService : Service() {
                     "Переподключение автономных уведомлений: попытка $attempt"
                 })
                 updateForeground(if (attempt == 0) "Подключение к серверу…" else "Переподключение: попытка $attempt")
-                connectOnce()
-                attempt = 0
+                connectOnce { attempt = 0 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -116,7 +114,7 @@ class FerventioPushConnectionService : Service() {
         }
     }
 
-    private suspend fun connectOnce() {
+    private suspend fun connectOnce(onAuthenticated: () -> Unit) {
         val url = socketUrl(coordinator.serverUrl)
         client.webSocket(urlString = url) {
             send(
@@ -133,11 +131,12 @@ class FerventioPushConnectionService : Service() {
             )
 
             while (currentCoroutineContext().isActive && coordinator.isEnabled) {
-                val frame = withTimeout(SOCKET_IDLE_TIMEOUT_MILLIS) { incoming.receive() }
+                val frame = receivePushFrame(SOCKET_IDLE_TIMEOUT_MILLIS) { incoming.receive() }
                 if (frame !is Frame.Text) continue
                 val message = json.decodeFromString<PushSocketServerMessage>(frame.readText())
                 when (message.type) {
                     "authenticated" -> {
+                        onAuthenticated()
                         coordinator.onEmbeddedConnected()
                         updateForeground("Автономные уведомления подключены")
                     }
@@ -146,7 +145,7 @@ class FerventioPushConnectionService : Service() {
                         send(Frame.Text(json.encodeToString(PushSocketClientMessage(type = "pong"))))
                     }
                     "notification" -> {
-                        val payload = message.payload ?: continue
+                        val payload = message.notificationPayload() ?: continue
                         coordinator.onPushPayload(payload)
                         message.eventId?.let { eventId ->
                             send(
