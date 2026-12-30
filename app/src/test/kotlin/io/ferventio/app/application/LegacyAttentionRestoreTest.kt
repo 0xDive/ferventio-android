@@ -138,6 +138,21 @@ class LegacyAttentionRestoreTest {
         assertEquals("move", result[1].messageId)
     }
 
+    @Test
+    fun pushThenLiveMentionCountsOnceAndPreservesReadState() {
+        val push = entry(channelId = "1", channelLogin = "alpha")
+        val live = push.copy(isHighlight = true, isDirectMention = false)
+        assertEquals(1, reconcileLiveAttention(live, emptyList()).unreadDelta)
+        val repeated = reconcileLiveAttention(live, listOf(push))
+        assertEquals(0, repeated.unreadDelta)
+        assertTrue(repeated.entry.isDirectMention && repeated.entry.isHighlight)
+        val visible = reconcileLiveAttention(live.copy(isRead = true), listOf(push))
+        assertEquals(-1, visible.unreadDelta)
+        val alreadyRead = reconcileLiveAttention(live, listOf(push.copy(isRead = true)))
+        assertTrue(alreadyRead.entry.isRead)
+        assertEquals(0, alreadyRead.unreadDelta)
+    }
+
     private fun entry(
         messageId: String = "message",
         channelId: String,

@@ -910,6 +910,40 @@ class TwitchApiClient : Closeable {
     ): String? = sevenTvFileUrl(hostUrl, files, "4x")
         ?: sevenTvFileUrl(hostUrl, files, "3x")
 
+    internal suspend fun getFollowedStreams(
+        clientId: String,
+        token: String,
+        userId: String,
+        cursor: String?,
+    ): ChannelSuggestionPage {
+        val response = client.get("https://api.twitch.tv/helix/streams/followed") {
+            twitchHeaders(clientId, token)
+            parameter("user_id", userId)
+            parameter("first", 100)
+            cursor?.let { parameter("after", it) }
+        }
+        val body = response.bodyAsText()
+        ensureSuccess(response.status.value, body)
+        return parseFollowedStreams(body)
+    }
+
+    internal suspend fun getFollowedChannels(
+        clientId: String,
+        token: String,
+        userId: String,
+        cursor: String?,
+    ): ChannelSuggestionPage {
+        val response = client.get("https://api.twitch.tv/helix/channels/followed") {
+            twitchHeaders(clientId, token)
+            parameter("user_id", userId)
+            parameter("first", 100)
+            cursor?.let { parameter("after", it) }
+        }
+        val body = response.bodyAsText()
+        ensureSuccess(response.status.value, body)
+        return parseFollowedChannels(body)
+    }
+
     suspend fun getModeratedChannelIds(
         clientId: String,
         token: String,
@@ -1318,22 +1352,25 @@ class TwitchApiClient : Closeable {
         token: String,
         broadcasterId: String,
     ): TwitchStreamInfo? {
+        return getStreams(clientId, token, setOf(broadcasterId))[broadcasterId]
+    }
+
+    suspend fun getStreams(
+        clientId: String,
+        token: String,
+        broadcasterIds: Set<String>,
+    ): Map<String, TwitchStreamInfo> {
+        val ids = broadcasterIds.filter { id -> id.isNotEmpty() && id.all { it in '0'..'9' } }.toSet()
+        if (ids.isEmpty()) return emptyMap()
+        require(ids.size <= 100)
         val response = client.get("https://api.twitch.tv/helix/streams") {
             twitchHeaders(clientId, token)
-            parameter("user_id", broadcasterId)
-            parameter("first", 1)
+            ids.forEach { parameter("user_id", it) }
+            parameter("first", ids.size)
         }
         val body = response.bodyAsText()
         ensureSuccess(response.status.value, body)
-        val item = json.parseToJsonElement(body).jsonObject["data"]?.jsonArray
-            ?.firstOrNull()?.jsonObject ?: return null
-        return TwitchStreamInfo(
-            id = item.string("id").orEmpty(),
-            startedAt = item.string("started_at").orEmpty(),
-            viewerCount = item.int("viewer_count") ?: 0,
-            title = item.string("title").orEmpty(),
-            gameName = item.string("game_name").orEmpty(),
-        )
+        return parseChannelStreams(body, ids)
     }
 
     suspend fun createClip(
@@ -1736,3 +1773,23 @@ class TwitchChatSendException(
 ) : IllegalStateException(
     if (statusCode == 429) "Лимит отправки Twitch: $apiMessage" else "Twitch API $statusCode: $apiMessage",
 )
+internal fun parseChannelStreams(body: String, requested: Set<String>): Map<String, TwitchStreamInfo> {
+    val rows = Json.parseToJsonElement(body).jsonObject.getValue("data").jsonArray
+    return buildMap {
+        for (row in rows) {
+            val item = row.jsonObject
+            fun field(key: String) = item[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val channelId = field("user_id")
+            if (channelId !in requested || field("id").isBlank()) continue
+            put(channelId, TwitchStreamInfo(
+                id = field("id"),
+                startedAt = field("started_at"),
+                viewerCount = field("viewer_count").toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                title = field("title"),
+                gameName = field("game_name"),
+                thumbnailUrl = field("thumbnail_url").takeIf { it.startsWith("https://") }
+                    ?.replace("{width}", "480")?.replace("{height}", "270"),
+            ))
+        }
+    }
+}

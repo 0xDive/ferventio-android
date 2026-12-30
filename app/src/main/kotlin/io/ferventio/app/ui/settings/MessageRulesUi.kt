@@ -64,7 +64,7 @@ internal fun HighlightRulesSettings(
     var editing by remember { mutableStateOf<HighlightRule?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LocalizedText(
             "Highlights проверяются один раз при получении сообщения. Правила могут выделять строку, проигрывать звук, показывать Android-уведомление и добавлять запись в общий список упоминаний.",
             style = MaterialTheme.typography.bodySmall,
@@ -131,7 +131,7 @@ internal fun IgnoreRulesSettings(
     var editing by remember { mutableStateOf<IgnoreRule?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         LocalizedText(
             "Ignore применяется раньше highlights: полностью скрытое или свернутое сообщение не создаёт звук, уведомление и новую запись Mentions.",
             style = MaterialTheme.typography.bodySmall,
@@ -245,7 +245,7 @@ private fun HighlightRuleDialog(
         onDismissRequest = onDismiss,
         title = { LocalizedText(if (initial == null) "Новый highlight" else "Изменить highlight") },
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
                     Box {
                         OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {
@@ -360,7 +360,7 @@ private fun IgnoreRuleDialog(
         onDismissRequest = onDismiss,
         title = { LocalizedText(if (initial == null) "Новое ignore-правило" else "Изменить ignore") },
         text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
                     Box {
                         OutlinedButton(onClick = { typeMenu = true }, modifier = Modifier.fillMaxWidth()) {

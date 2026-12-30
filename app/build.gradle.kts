@@ -74,8 +74,8 @@ android {
         applicationId = "io.ferventio.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 96
-        versionName = "0.0.7"
+        versionCode = 97
+        versionName = "0.0.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -235,6 +235,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)

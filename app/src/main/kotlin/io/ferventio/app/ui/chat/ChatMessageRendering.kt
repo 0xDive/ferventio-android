@@ -291,6 +291,7 @@ internal fun buildChatLine(
     accentColor: Color,
     nameStyle: ChatNameStyle,
     mentionColor: Color,
+    alias: String? = null,
 ): ChatLineLayout {
     val identityRanges = mutableListOf<IntRange>()
     val emoteRanges = mutableListOf<EmoteTextRange>()
@@ -340,7 +341,9 @@ internal fun buildChatLine(
             ),
         ) {
             append(
-                when (nameStyle) {
+                if (alias != null) {
+                    if (nameStyle == ChatNameStyle.DISPLAY_AND_LOGIN) "$alias (${message.userLogin})" else alias
+                } else when (nameStyle) {
                     ChatNameStyle.DISPLAY_NAME -> message.userDisplayName
                     ChatNameStyle.LOGIN -> message.userLogin
                     ChatNameStyle.DISPLAY_AND_LOGIN -> if (message.userDisplayName.equals(message.userLogin, ignoreCase = true)) {
@@ -610,9 +613,11 @@ internal fun UserAvatar(
         modifier = modifier.clip(MaterialTheme.shapes.large),
         color = color.copy(alpha = 0.20f),
     ) {
-        if (!imageUrl.isNullOrBlank()) {
+        var failed by remember(imageUrl) { mutableStateOf(false) }
+        if (!imageUrl.isNullOrBlank() && !failed) {
             AsyncImage(
                 model = imageUrl,
+                onError = { failed = true },
                 contentDescription = localizedString("Аватар ${verbatimArgument(displayName)}"),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

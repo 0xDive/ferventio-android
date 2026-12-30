@@ -1,4 +1,9 @@
 <resources>
     <string name="ferventio_moderation_confirm_actions_setting">Confirm moderation actions</string>
     <string name="ferventio_moderation_confirm_actions_setting_summary">Ask before Ban, Delete, Block, and Unban. Turn this off for immediate moderation actions.</string>
+    <string name="quick_mod_title">Quick moderation</string>
+    <string name="quick_mod_summary">Gestures, timeouts and chat buttons</string>
+    <string name="quick_mod_gestures">Chat gestures</string>
+    <string name="quick_mod_buttons">Buttons and confirmation</string>
+    <string name="quick_mod_immediate">When off, bans, timeouts and deletions take effect immediately.</string>
 </resources>

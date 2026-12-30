@@ -2,6 +2,8 @@ package io.ferventio.app.data.local
 
 import io.ferventio.app.domain.ChatChannel
 import io.ferventio.app.domain.ChatMessage
+import io.ferventio.app.domain.ReplyThreadResolver
+import io.ferventio.app.domain.ReplyLink
 import io.ferventio.app.domain.ChatScrollPosition
 import io.ferventio.app.domain.ChatSearchParser
 import io.ferventio.app.domain.ChatSearchRequest
@@ -191,6 +193,21 @@ class ChatHistoryRepository(
             .toList()
     }
 
+    suspend fun loadReplyThread(target: ChatMessage, live: List<ChatMessage>): List<ChatMessage> =
+        withContext(Dispatchers.Default) {
+            val links = dao.replyLinks(target.channelId).map { ReplyLink(it.id, it.parentId, it.rootId) }
+            val ids = ReplyThreadResolver.connectedIds(target, live, links)
+            ids.chunked(SEARCH_ID_BATCH_SIZE).flatMap { batch ->
+                dao.loadMessagesByIds(batch).filter { it.message.channelId == target.channelId }
+                    .map(ChatHistoryMapper::fromDetails)
+            }
+        }
+
+    suspend fun loadViewerMessages(channelId: String, viewerId: String): List<ChatMessage> =
+        withContext(Dispatchers.Default) {
+            dao.viewerMessages(channelId, viewerId).map(ChatHistoryMapper::fromDetails)
+        }
+
     suspend fun loadMessageContext(messageId: String, radius: Int = 3): List<ChatMessage> {
         val target = dao.loadMessageById(messageId) ?: return emptyList()
         val safeRadius = radius.coerceIn(1, 25)
@@ -250,6 +267,10 @@ class ChatHistoryRepository(
                 highlightColorArgb = entity.highlightColorArgb,
             )
         }
+
+    suspend fun remapAttentionChannel(oldId: String, resolvedId: String) {
+        if (oldId != resolvedId) dao.remapAttentionChannel(oldId, resolvedId)
+    }
 
     suspend fun markAllAttentionRead() = dao.markAllAttentionRead()
 

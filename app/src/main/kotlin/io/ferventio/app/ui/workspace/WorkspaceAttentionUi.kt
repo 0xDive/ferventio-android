@@ -102,6 +102,9 @@ import io.ferventio.app.domain.ChannelAttention
 import io.ferventio.app.domain.AttentionEntry
 import io.ferventio.app.domain.ChatChannel
 import io.ferventio.app.domain.ChatMessage
+import io.ferventio.app.data.canBookmark
+import io.ferventio.app.data.bookmarkId
+import io.ferventio.app.R
 import io.ferventio.app.domain.ChatMessageType
 import io.ferventio.app.domain.ChatSearchDateRange
 import io.ferventio.app.domain.ChatSearchParser
@@ -346,7 +349,7 @@ internal fun SearchScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             OutlinedTextField(
                 value = query,
@@ -417,8 +420,8 @@ internal fun SearchScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 when {
                     parseError != null -> item { EmptySection(parseError) }
@@ -432,7 +435,8 @@ internal fun SearchScreen(
                         }
                     }
                     results.isEmpty() -> item { EmptySection("Ничего не найдено") }
-                    else -> items(results, key = { "search:${it.channelId}:${it.id}" }) { message ->
+                    else -> items(results, key = { "search:${it.channelId}:${it.id}" }) { result ->
+                        val message = state.currentSearchMessage(result)
                         MessageResultRow(
                             state = state,
                             message = message,
@@ -462,7 +466,8 @@ internal fun SearchScreen(
                         modifier = Modifier.heightIn(max = 420.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        items(contextMessages, key = { "context:${it.id}" }) { message ->
+                        items(contextMessages, key = { "context:${it.id}" }) { result ->
+                            val message = state.currentSearchMessage(result)
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -483,7 +488,7 @@ internal fun SearchScreen(
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.labelLarge,
                                     )
-                                    VerbatimText(message.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                    SearchMessageBody(state, message)
                                 }
                             }
                         }
@@ -533,10 +538,26 @@ internal fun SimpleListScaffold(
                 .fillMaxSize()
                 .padding(padding),
             contentPadding = PaddingValues(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             content = content,
         )
     }
+}
+
+// A moderation event may arrive while the user is looking at a previous search result.
+private fun FerventioUiState.currentSearchMessage(result: ChatMessage): ChatMessage {
+    if (result.isDeleted) return result
+    return messagesByChannel[result.channelId].orEmpty().firstOrNull {
+        it.id == result.id || it.bookmarkId == result.bookmarkId
+    } ?: result
+}
+
+@Composable
+private fun SearchMessageBody(state: FerventioUiState, message: ChatMessage) {
+    val body = if (message.isDeleted && !state.showDeletedMessageContent) {
+        rememberAppResourceStrings(state.appLanguage).string(R.string.logs_hidden)
+    } else message.text
+    VerbatimText(body, maxLines = 4, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -548,6 +569,7 @@ internal fun MessageResultRow(
     onOpenUser: () -> Unit,
 ) {
     val channel = state.channels.firstOrNull { it.id == message.channelId }
+    val bookmarks = LocalBookmarks.current
     var menuExpanded by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
@@ -560,7 +582,7 @@ internal fun MessageResultRow(
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
         },
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 VerbatimText(
                     "#${channel?.displayName ?: message.channelLogin}",
@@ -588,6 +610,13 @@ internal fun MessageResultRow(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
+                        if (message.canBookmark && bookmarks != null) DropdownMenuItem(
+                            text = { VerbatimText(bookmarks.actionLabel(bookmarks.contains(message))) },
+                            onClick = {
+                                menuExpanded = false
+                                bookmarks.toggle(message)
+                            },
+                        )
                         DropdownMenuItem(
                             text = { LocalizedText("Показать контекст") },
                             onClick = {
@@ -605,7 +634,7 @@ internal fun MessageResultRow(
                     }
                 }
             }
-            VerbatimText(message.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            SearchMessageBody(state, message)
             val metadata = buildList {
                 add(message.type.name.lowercase())
                 if (message.isDeleted) add("удалено")

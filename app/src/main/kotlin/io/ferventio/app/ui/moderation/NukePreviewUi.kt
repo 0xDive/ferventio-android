@@ -103,7 +103,7 @@ internal fun NukePreviewSheet(
                 end = 16.dp,
                 bottom = 24.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(key = "title") {
                 LocalizedText(

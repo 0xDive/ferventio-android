@@ -1,6 +1,5 @@
 package io.ferventio.app.ui
 
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import io.ferventio.app.domain.AppLanguage
+import io.ferventio.shared.ui.locale.localizedConfiguration
 
 private val LocalAppResourceStrings = staticCompositionLocalOf<AppResourceStrings?> { null }
 
@@ -30,7 +30,7 @@ internal fun ProvideAppResourceStrings(
     val strings = rememberAppResourceStrings(appLanguage)
     CompositionLocalProvider(
         LocalAppResourceStrings provides strings,
-        LocalConfiguration provides strings.configuration,
+        localizedConfiguration(strings.configuration),
     ) { content() }
 }
 

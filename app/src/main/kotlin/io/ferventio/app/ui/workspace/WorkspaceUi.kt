@@ -54,6 +54,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
@@ -79,6 +82,11 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -95,6 +103,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import android.content.Context
+import io.ferventio.app.data.FERVENTIO_SETTINGS_FILE_NAME
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -127,6 +139,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AuthenticatedShell(
+    onAddChannel: () -> Unit,
     state: FerventioUiState,
     interactiveChatState: InteractiveChatOverlayState,
     controller: FerventioController,
@@ -140,6 +153,7 @@ internal fun AuthenticatedShell(
     onClearCrashReports: () -> Unit,
 ) {
     var section by rememberSaveable { mutableStateOf(MainSection.CHATS) }
+    var settingsStart by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
     var requestedSearchChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -149,6 +163,7 @@ internal fun AuthenticatedShell(
     }
     val navigate: (MainSection) -> Unit = { destination ->
         hideKeyboard()
+        if (destination == MainSection.SETTINGS) settingsStart = SettingsPage.ROOT
         section = if (destination == MainSection.MODERATION) MainSection.CHATS else destination
     }
 
@@ -176,16 +191,22 @@ internal fun AuthenticatedShell(
         when (section) {
             MainSection.CHATS,
             MainSection.MODERATION -> ChatsWorkspaceScreen(
+                onAddChannel = onAddChannel,
                 state = state,
                 interactiveChatState = interactiveChatState,
                 controller = controller,
                 snackbarHostState = snackbarHostState,
                 onOpenMentions = { navigate(MainSection.MENTIONS) },
+                onOpenBookmarks = { navigate(MainSection.BOOKMARKS) },
                 onOpenSearch = { channelId ->
                     requestedSearchChannelId = channelId
                     navigate(MainSection.SEARCH)
                 },
                 onOpenSettings = { navigate(MainSection.SETTINGS) },
+                onQuickModeration = {
+                    navigate(MainSection.SETTINGS)
+                    settingsStart = SettingsPage.QUICK_MODERATION
+                },
             )
 
             MainSection.MENTIONS -> MentionsScreen(
@@ -199,6 +220,13 @@ internal fun AuthenticatedShell(
                 },
             )
 
+            MainSection.BOOKMARKS -> BookmarkScreen(
+                state = state,
+                snackbarHostState = snackbarHostState,
+                onBack = { navigate(MainSection.CHATS) },
+                onOpen = controller::openBookmark,
+            )
+
             MainSection.SEARCH -> SearchScreen(
                 state = state,
                 controller = controller,
@@ -209,6 +237,7 @@ internal fun AuthenticatedShell(
             )
 
             MainSection.SETTINGS -> SettingsScreen(
+                initialPage = settingsStart,
                 state = state,
                 controller = controller,
                 snackbarHostState = snackbarHostState,
@@ -228,16 +257,25 @@ internal fun AuthenticatedShell(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ChatsWorkspaceScreen(
+    onAddChannel: () -> Unit,
     state: FerventioUiState,
     interactiveChatState: InteractiveChatOverlayState,
     controller: FerventioController,
     snackbarHostState: SnackbarHostState,
     onOpenMentions: () -> Unit,
+    onOpenBookmarks: () -> Unit,
     onOpenSearch: (String?) -> Unit,
     onOpenSettings: () -> Unit,
+    onQuickModeration: () -> Unit,
 ) {
-    var showAddChannel by rememberSaveable { mutableStateOf(false) }
-    var channelActionsId by rememberSaveable { mutableStateOf<String?>(null) }
+    val appContext = LocalContext.current.applicationContext
+    val drawerPrefs = remember(appContext) {
+        appContext.getSharedPreferences(FERVENTIO_SETTINGS_FILE_NAME, Context.MODE_PRIVATE)
+    }
+    var pinnedFirst by remember(drawerPrefs) { mutableStateOf(drawerPrefs.getBoolean("drawer_pinned_first", true)) }
+    var streamChannelId by rememberSaveable { mutableStateOf<String?>(null) }
+    var channelActionsLogin by rememberSaveable { mutableStateOf<String?>(null) }
+    var appearanceChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     var renameChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteChannelId by rememberSaveable { mutableStateOf<String?>(null) }
     var showChatModes by rememberSaveable { mutableStateOf(false) }
@@ -246,6 +284,28 @@ private fun ChatsWorkspaceScreen(
     var showMainMenu by rememberSaveable { mutableStateOf(false) }
     val workspaceStrings = rememberAppResourceStrings(state.appLanguage)
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerIds = remember(state.channels) { state.channels.map { it.id }.toSet() }
+    val viewer = state.session?.userId
+    var liveCounts by remember(viewer, drawerIds) { mutableStateOf(emptyMap<String, Int>()) }
+    var nextCheck by remember(viewer, drawerIds) { mutableStateOf(0L) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, drawerState.isOpen, viewer, drawerIds) {
+        if (!drawerState.isOpen || viewer == null || drawerIds.isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val wait = nextCheck - SystemClock.elapsedRealtime()
+                if (wait > 0) delay(wait)
+                liveCounts = try {
+                    controller.liveViewerCounts(drawerIds)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                nextCheck = SystemClock.elapsedRealtime() + 60_000L
+            }
+        }
+    }
     val drawerScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -269,9 +329,6 @@ private fun ChatsWorkspaceScreen(
     val activeChannel = remember(state.channels, activeChannelId) {
         state.channels.firstOrNull { channel -> channel.id == activeChannelId }
     }
-    val selectedChannel = remember(state.channels, state.selectedChannelId) {
-        state.channels.firstOrNull { channel -> channel.id == state.selectedChannelId }
-    }
     val selectedTitle = remember(activeChannel, state.channelTabTitles) {
         activeChannel?.let { channel ->
             state.channelTabTitles[channel.id]?.takeIf(String::isNotBlank) ?: channel.displayName
@@ -279,6 +336,25 @@ private fun ChatsWorkspaceScreen(
     }
     val selectedAttention = remember(activeChannelId, state.channelAttention) {
         activeChannelId?.let(state.channelAttention::get)
+    }
+
+    val nextUnread = remember(state.channels, activeChannelId, state.channelAttention) {
+        nextUnreadChannel(state.channels, activeChannelId, state.channelAttention)
+    }
+    val switchChannel: (String) -> Unit = { channelId ->
+        hideKeyboard()
+        val openSplit = activeTab?.splits?.firstOrNull { it.channelId == channelId }
+        val splitId = activeTab?.activeSplitId
+        when {
+            openSplit != null && activeTab.splits.size > 1 -> controller.focusChatSplit(openSplit.id)
+            splitId != null && activeTab.splits.size > 1 -> controller.setChatSplitChannel(splitId, channelId)
+            else -> controller.selectChannel(channelId)
+        }
+    }
+
+    val jumpToUnread: (String) -> Unit = { id ->
+        switchChannel(id)
+        state.channelAttention[id]?.firstUnreadMessageId?.let { controller.requestMessageNavigation(id, it) }
     }
 
     BackHandler(enabled = drawerState.isOpen) {
@@ -290,35 +366,49 @@ private fun ChatsWorkspaceScreen(
         gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             ChannelDrawerContent(
-                channels = state.channels,
-                selectedChannelId = state.selectedChannelId,
+                isOpen = drawerState.isOpen,
+                liveCounts = liveCounts,
+                canShowLive = viewer != null,
+                showAvatars = state.showAvatars,
+                strings = workspaceStrings,
+                channels = remember(state.channels, state.showAvatars, state.userProfilesById) {
+                    if (!state.showAvatars) state.channels else state.channels.map { channel ->
+                        val cached = state.userProfilesById[channel.id]?.profileImageUrl
+                        if (channel.profileImageUrl.isNullOrBlank() && !cached.isNullOrBlank()) {
+                            channel.copy(profileImageUrl = cached)
+                        } else channel
+                    }
+                },
+                selectedChannelId = activeChannelId,
                 pinnedChannelIds = state.pinnedChannelIds,
+                pinnedFirst = pinnedFirst,
                 tabTitles = state.channelTabTitles,
                 attention = state.channelAttention,
+                drafts = state.draftsByChannel,
+                notifications = state.notificationPreferences,
                 onDismiss = { drawerScope.launch { drawerState.close() } },
                 onAddChannel = {
                     drawerScope.launch { drawerState.close() }
-                    showAddChannel = true
+                    onAddChannel()
                 },
                 onSelectChannel = { channelId ->
-                    val activeSplitId = state.workspaceLayout.activeTab?.activeSplitId
-                    if (activeSplitId != null && (state.workspaceLayout.activeTab?.splits?.size ?: 0) > 1) {
-                        controller.setChatSplitChannel(activeSplitId, channelId)
-                    } else {
-                        controller.selectChannel(channelId)
-                    }
+                    switchChannel(channelId)
+                    drawerScope.launch { drawerState.close() }
+                },
+                onSelectUnread = { channelId ->
+                    jumpToUnread(channelId)
                     drawerScope.launch { drawerState.close() }
                 },
                 onManageChannel = { channelId ->
-                    drawerScope.launch { drawerState.close() }
-                    channelActionsId = channelId
+                    hideKeyboard()
+                    channelActionsLogin = state.channels.firstOrNull { it.id == channelId }?.login
                 },
                 onMoveChannel = controller::moveChannel,
             )
         },
     ) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { SnackbarHost(snackbarHostState, Modifier.navigationBarsPadding()) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 Surface(
@@ -339,24 +429,41 @@ private fun ChatsWorkspaceScreen(
                             onClick = openChannelDrawer,
                             modifier = Modifier.size(44.dp),
                         ) {
-                            Icon(Icons.Default.Menu, contentDescription = localizedString("Каналы"))
+                            BadgedBox(badge = {
+                                if (nextUnread != null && (state.channelAttention[nextUnread.id]?.mentionCount ?: 0) > 0) {
+                                    Badge(
+                                        modifier = Modifier.clearAndSetSemantics {
+                                            contentDescription = workspaceStrings.string(R.string.drawer_mention_alert)
+                                        },
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ) { VerbatimText("@") }
+                                }
+                            }) {
+                                Icon(Icons.Default.Menu, contentDescription = localizedString("Каналы"))
+                            }
                         }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
+                                .testTag("channel-title")
                                 .combinedClickable(
-                                    onClick = openChannelDrawer,
+                                    onClickLabel = if (activeChannel != null) workspaceStrings.string(R.string.stream_details) else null,
+                                    onClick = {
+                                        hideKeyboard()
+                                        if (activeChannel == null) openChannelDrawer() else streamChannelId = activeChannel.id
+                                    },
                                     onLongClick = {
                                         hideKeyboard()
-                                        selectedChannel?.id?.let { channelActionsId = it }
+                                        channelActionsLogin = activeChannel?.login
                                     },
                                 ),
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 VerbatimText(
-                                    text = if (selectedChannel == null) "Ferventio" else "#$selectedTitle",
+                                    text = if (activeChannel == null) "Ferventio" else "#$selectedTitle",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -370,7 +477,7 @@ private fun ChatsWorkspaceScreen(
                                     Badge { VerbatimText(compactCount(selectedAttention?.unreadCount ?: 0)) }
                                 }
                             }
-                            if (selectedChannel != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (activeChannel != null) Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     modifier = Modifier.size(6.dp),
                                     shape = MaterialTheme.shapes.extraLarge,
@@ -452,6 +559,15 @@ private fun ChatsWorkspaceScreen(
                                 expanded = showMainMenu,
                                 onDismissRequest = { showMainMenu = false },
                             ) {
+                                if (state.session != null) {
+                                    DropdownMenuItem(
+                                        text = { VerbatimText(workspaceStrings.string(R.string.following_title)) },
+                                        onClick = {
+                                            showMainMenu = false
+                                            onAddChannel()
+                                        },
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -465,6 +581,20 @@ private fun ChatsWorkspaceScreen(
                                     onClick = {
                                         showMainMenu = false
                                         onOpenMentions()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { VerbatimText(workspaceStrings.string(R.string.bookmark_title)) },
+                                    onClick = {
+                                        showMainMenu = false
+                                        onOpenBookmarks()
+                                    },
+                                )
+                                if (canModerateSelected) DropdownMenuItem(
+                                    text = { VerbatimText(workspaceStrings.string(R.string.quick_mod_title)) },
+                                    onClick = {
+                                        showMainMenu = false
+                                        onQuickModeration()
                                     },
                                 )
                                 DropdownMenuItem(
@@ -496,22 +626,48 @@ private fun ChatsWorkspaceScreen(
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
+                val needsLogin = state.reauthorizationRequired && state.session == null
+                var reminderHidden by rememberSaveable(needsLogin) { mutableStateOf(false) }
                 if (state.channels.isEmpty()) {
                     WorkspaceWelcome(
                         title = workspaceStrings.string(R.string.workspace_welcome),
                         summary = workspaceStrings.string(
-                            if (state.session == null) R.string.workspace_guest_summary
+                            if (needsLogin) R.string.workspace_session_expired
+                            else if (state.session == null) R.string.workspace_guest_summary
                             else R.string.workspace_account_summary,
                         ),
                         addLabel = localizedString("Добавить канал"),
                         signInLabel = workspaceStrings.string(R.string.workspace_sign_in),
-                        onAdd = { showAddChannel = true },
+                        onAdd = onAddChannel,
                         onAuthenticate = if (state.session == null && !state.isAuthorizing) {
                             { controller.startServerAuthorization() }
                         } else null,
                         busy = state.isChannelsLoading || state.isAuthorizing,
                     )
                 } else {
+                    if (needsLogin && !reminderHidden) {
+                        Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                VerbatimText(
+                                    workspaceStrings.string(R.string.workspace_session_expired),
+                                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                TextButton(
+                                    enabled = !state.isAuthorizing,
+                                    onClick = { controller.startServerAuthorization() },
+                                ) {
+                                    VerbatimText(workspaceStrings.string(R.string.workspace_sign_in_again))
+                                }
+                                IconButton(onClick = { reminderHidden = true }) {
+                                    Icon(Icons.Default.Close, contentDescription = localizedString("Закрыть"))
+                                }
+                            }
+                        }
+                    }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val useWideLayout =
                             (maxWidth >= 600.dp || maxWidth > maxHeight) && (activeTab?.splits?.size ?: 0) > 1
@@ -537,17 +693,6 @@ private fun ChatsWorkspaceScreen(
         }
     }
 
-    if (showAddChannel) {
-        AddChannelDialog(
-            appLanguage = state.appLanguage,
-            onDismiss = { showAddChannel = false },
-            onAdd = { login ->
-                controller.addChannel(login)
-                showAddChannel = false
-            },
-        )
-    }
-
     if (showActionSearch) {
         val currentTab = state.workspaceLayout.activeTab
         GlobalActionSearchSheet(
@@ -557,7 +702,7 @@ private fun ChatsWorkspaceScreen(
             onAction = { action ->
                 when {
                     action.id == "navigation:settings" -> onOpenSettings()
-                    action.id == "navigation:add-channel" -> showAddChannel = true
+                    action.id == "navigation:add-channel" -> onAddChannel()
                     action.id == "navigation:reconnect" -> controller.reconnectEventSub()
                     action.id.startsWith("channel:") -> {
                         val channelId = action.id.substringAfter("channel:")
@@ -582,8 +727,30 @@ private fun ChatsWorkspaceScreen(
     }
 
     if (state.userCard.isLoading || state.userCard.data != null || state.userCard.errorMessage != null) {
+        val profile = state.userCard.data
+        val live = state.messagesByChannel[profile?.channelId]
+        val card = remember(state.userCard, live) {
+            if (profile == null || live.isNullOrEmpty()) state.userCard else {
+                val recent = (profile.recentMessages + live.filter { it.userId == profile.user.id })
+                    .associateBy { it.id }.values.toList().takeLast(50)
+                state.userCard.copy(data = profile.copy(recentMessages = recent))
+            }
+        }
         UserCardSheet(
-            cardState = state.userCard,
+            cardState = card,
+            channelMessages = live.orEmpty(),
+            ignoreRules = state.ignoreRules,
+            loadStored = if (state.localHistoryEnabled) { id ->
+                controller.loadSearchContext(id).getOrDefault(emptyList())
+            } else null,
+            loadThread = if (state.localHistoryEnabled) controller::storedThread else null,
+            loadViewer = if (state.localHistoryEnabled) controller::storedViewerMessages else null,
+            onReplyToMessage = controller::replyToViewerMessage,
+            accountId = viewer,
+            channelLogin = state.channels.firstOrNull { it.id == state.userCard.data?.channelId }?.login,
+            canReadModLog = viewer != null && (state.userCard.data?.channelId == viewer ||
+                state.userCard.data?.channelId in state.moderatedChannelIds),
+            loadLogs = { source, cursor -> controller.viewerLogs(checkNotNull(state.userCard.data), source, cursor) },
             isAuthenticated = state.isAuthenticated,
             showTimestamp = state.showTimestamps,
             showBadges = state.showBadges,
@@ -638,28 +805,66 @@ private fun ChatsWorkspaceScreen(
         }
     }
 
-    channelActionsId
-        ?.let { id -> state.channels.firstOrNull { it.id == id } }
+    streamChannelId?.let { id -> state.channels.firstOrNull { it.id == id } }?.let { channel ->
+        StreamDetailsSheet(
+            channel = channel,
+            strings = workspaceStrings,
+            accountId = viewer,
+            load = { controller.channelStream(channel.id) },
+            onSignIn = {
+                streamChannelId = null
+                controller.startServerAuthorization()
+            },
+            onDismiss = { streamChannelId = null },
+        )
+    }
+
+    channelActionsLogin
+        ?.let { login -> state.channels.firstOrNull { it.login == login } }
         ?.let { channel ->
             ChannelActionsSheet(
                 channel = channel,
                 tabTitle = state.channelTabTitles[channel.id],
                 pinned = channel.id in state.pinnedChannelIds,
-                onDismiss = { channelActionsId = null },
+                pinnedFirst = pinnedFirst,
+                onPinnedFirst = {
+                    pinnedFirst = it
+                    drawerPrefs.edit().putBoolean("drawer_pinned_first", it).apply()
+                },
+                strings = workspaceStrings,
+                notifications = state.notificationPreferences,
+                onNotifications = controller::setNotificationPreferences,
+                onMarkRead = if ((state.channelAttention[channel.id]?.displayUnreadCount ?: 0) > 0) {
+                    {
+                        controller.markChannelReadFromMenu(channel.id)
+                        channelActionsLogin = null
+                    }
+                } else null,
+                onDismiss = { channelActionsLogin = null },
                 onTogglePinned = {
                     controller.togglePinnedChannel(channel.id)
-                    channelActionsId = null
+                    channelActionsLogin = null
+                },
+                appearanceLabel = workspaceStrings.string(R.string.channel_style),
+                onAppearance = {
+                    drawerScope.launch { drawerState.close() }
+                    channelActionsLogin = null
+                    appearanceChannelId = channel.id
                 },
                 onRename = {
-                    channelActionsId = null
+                    channelActionsLogin = null
                     renameChannelId = channel.id
                 },
                 onDelete = {
-                    channelActionsId = null
+                    channelActionsLogin = null
                     deleteChannelId = channel.id
                 },
             )
         }
+
+    appearanceChannelId
+        ?.let { id -> state.channels.firstOrNull { it.id == id } }
+        ?.let { channel -> ChannelAppearanceSheet(channel, state) { appearanceChannelId = null } }
 
     renameChannelId
         ?.let { id -> state.channels.firstOrNull { it.id == id } }

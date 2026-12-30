@@ -11,6 +11,23 @@ import kotlin.test.assertTrue
 
 class ModerationSwipeTest {
     @Test
+    fun legacySettingsKeepTheirTimingAndCustomDelayRoundTrips() {
+        val legacy = "true|delete,ban|60,300"
+        val original = ModerationSwipes.decode(legacy)
+        assertEquals(160L, original.holdMillis)
+        assertEquals(legacy, original.encode())
+        for (delay in listOf(160L, 240L, 320L)) {
+            val value = original.copy(holdMillis = delay)
+            assertEquals(value, ModerationSwipes.decode(value.encode()))
+            assertFalse(claimsHorizontalDrag(20f, 0f, delay - 1, autoMod = false, holdMillis = delay))
+            assertTrue(claimsHorizontalDrag(20f, 0f, delay, autoMod = false, holdMillis = delay))
+        }
+        for (invalid in listOf("0", "999", "abc", "160|ban")) {
+            assertFalse(ModerationSwipes.decode("$legacy|$invalid").enabled)
+        }
+    }
+
+    @Test
     fun immediateChatSwipeGoesToPagerAndVerticalDragNeverModerates() {
         assertFalse(claimsHorizontalDrag(20f, 4f, 70, autoMod = false))
         assertTrue(claimsHorizontalDrag(-20f, 4f, 180, autoMod = false))

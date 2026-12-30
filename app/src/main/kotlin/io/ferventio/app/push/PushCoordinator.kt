@@ -34,6 +34,9 @@ class PushCoordinator(
     private val appContext = context.applicationContext
     private val provider = PlatformPushProviderFactory.create(appContext)
     private val notificationPresenter = NotificationPresenter(appContext)
+    private val delivery = NotificationDelivery(settingsStore.recentNotificationKeys) {
+        settingsStore.recentNotificationKeys = it
+    }
     private val backendRegistrationGate = PushRegistrationUpsertGate()
     private val json = Json { ignoreUnknownKeys = true }
     private var registrationContextProvider: () -> PushRegistrationContext = { PushRegistrationContext() }
@@ -276,12 +279,19 @@ class PushCoordinator(
         }
     }
 
+    private fun quietNow(): Boolean =
+        settingsStore.deviceAlerts.isQuietAt(java.time.LocalTime.now().toSecondOfDay() / 60)
+
+    private fun showNotification(payload: PushNotificationPayload) {
+        delivery.show(if (quietNow()) payload.copy(silent = true) else payload, notificationPresenter::show)
+    }
+
     fun showReplyNotification(message: ChatMessage) {
         if (
             !settingsStore.pushEnabled ||
             !settingsStore.notificationEnabled("reply", message.channelId)
         ) return
-        notificationPresenter.show(
+        showNotification(
             PushNotificationPayload(
                 type = "reply",
                 title = "Ответ от ${message.userDisplayName}",
@@ -301,31 +311,34 @@ class PushCoordinator(
             ),
             pushRequested = alert.push,
             playSoundRequested = alert.playSound,
+            soundEnabled = !quietNow(),
         )
-        if (decision.playStandaloneSound) {
-            runCatching {
-                val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                RingtoneManager.getRingtone(appContext, sound)?.play()
+        if (!decision.showNotification && !decision.playStandaloneSound) return
+        val payload = PushNotificationPayload(
+            type = "highlight",
+            title = "Highlight: ${alert.message.userDisplayName}",
+            body = alert.message.text,
+            channelId = alert.message.channelId,
+            channelLogin = alert.message.channelLogin,
+            messageId = alert.message.id,
+            destination = "mentions",
+            silent = decision.notificationSilent,
+        )
+        if (decision.showNotification) {
+            showNotification(payload)
+        } else {
+            delivery.playSound(payload) {
+                runCatching {
+                    val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    RingtoneManager.getRingtone(appContext, sound)?.play()
+                }
             }
         }
-        if (!decision.showNotification) return
-        notificationPresenter.show(
-            PushNotificationPayload(
-                type = "highlight",
-                title = "Highlight: ${alert.message.userDisplayName}",
-                body = alert.message.text,
-                channelId = alert.message.channelId,
-                channelLogin = alert.message.channelLogin,
-                messageId = alert.message.id,
-                destination = "mentions",
-                silent = decision.notificationSilent,
-            ),
-        )
     }
 
     fun showAutoModNotification(message: AutoModHeldMessage) {
         if (!settingsStore.notificationEnabled("automod_hold", message.channelId)) return
-        notificationPresenter.show(
+        showNotification(
             PushNotificationPayload(
                 type = "automod_hold",
                 title = "AutoMod: ${message.userName}",
@@ -355,16 +368,10 @@ class PushCoordinator(
                 )
             ) return false
         }
-        val eventId = payload.eventId
-        if (!eventId.isNullOrBlank()) {
-            val recent = settingsStore.pushRecentEventIds
-            if (eventId in recent) return false
-            settingsStore.pushRecentEventIds = recent + eventId
-            settingsStore.pushLastEventId = eventId
-        }
+        if (!recordPushEvent(payload.eventId)) return false
         runCatching { payloadHandler(payload) }
         if (settingsStore.notificationEnabled(payload.type, payload.channelId)) {
-            notificationPresenter.show(payload)
+            showNotification(payload)
         }
         mutableState.update {
             it.copy(
@@ -374,6 +381,16 @@ class PushCoordinator(
                 errorMessage = null,
             )
         }
+        return true
+    }
+
+    @Synchronized
+    private fun recordPushEvent(eventId: String?): Boolean {
+        if (eventId.isNullOrBlank()) return true
+        val recent = settingsStore.pushRecentEventIds
+        if (eventId in recent) return false
+        settingsStore.pushRecentEventIds = recent + eventId
+        settingsStore.pushLastEventId = eventId
         return true
     }
 

@@ -1,6 +1,6 @@
 package io.ferventio.app.ui
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
@@ -16,8 +16,9 @@ fun FerventioTheme(
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
+    val activity = LocalActivity.current
     SideEffect {
-        val activity = view.context as? Activity ?: return@SideEffect
+        if (activity == null) return@SideEffect
         WindowCompat.getInsetsController(activity.window, view).apply {
             isAppearanceLightStatusBars = themeMode == AppThemeMode.LIGHT
             isAppearanceLightNavigationBars = themeMode == AppThemeMode.LIGHT

@@ -10,12 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -24,8 +22,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -90,6 +86,7 @@ import io.ferventio.shared.chat.ChatRuntimeStateHolder
 import io.ferventio.shared.generated.resources.Res
 import io.ferventio.shared.generated.resources.chat_jump_to_live
 import io.ferventio.shared.generated.resources.chat_message_deleted
+import io.ferventio.shared.generated.resources.chat_action_parent
 import io.ferventio.shared.generated.resources.chat_action_thread
 import io.ferventio.shared.generated.resources.chat_replying_to
 import io.ferventio.shared.generated.resources.chat_retry
@@ -411,7 +408,7 @@ fun FerventioChatTimeline(
                         ModerationSwipeRow(
                             message = message,
                             ownUserId = ownUserId,
-                            canModerate = canModerate && onSwipeAction != null,
+                            canModerate = canModerate && onSwipeAction != null && decorations[message.id]?.isIgnored != true,
                             swipes = localUiPreferences.moderationSwipes,
                             confirm = localUiPreferences.confirmModerationActions,
                             onAction = { onSwipeAction?.invoke(message, it) },
@@ -459,32 +456,20 @@ fun FerventioChatTimeline(
                     }
                 }
 
-                if (
-                    restoredScrollPosition &&
-                    navigationTarget == null &&
-                    !followTail &&
-                    listState.canScrollForward
+                ChatLiveJump(
+                    visible = restoredScrollPosition && navigationTarget == null && !followTail && listState.canScrollForward,
+                    label = stringResource(Res.string.chat_jump_to_live),
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
-                    FilledTonalButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                listState.animateScrollToItem(lastTimelineIndex)
-                                followTail = preferences.autoScrollEnabled
-                                saveCurrentScrollPosition()
-                                attention.updateViewport(
-                                    channelId = channel.id,
-                                    visible = true,
-                                    isAtLiveTail = true,
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(12.dp),
-                    ) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = null)
-                        Spacer(Modifier.size(6.dp))
-                        Text(stringResource(Res.string.chat_jump_to_live))
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(lastTimelineIndex)
+                        followTail = preferences.autoScrollEnabled
+                        saveCurrentScrollPosition()
+                        attention.updateViewport(
+                            channelId = channel.id,
+                            visible = true,
+                            isAtLiveTail = true,
+                        )
                     }
                 }
             }
@@ -824,6 +809,7 @@ private fun ChatMessageRow(
                 author = stringResource(Res.string.chat_replying_to, "@${reply.authorLabel.removePrefix("@")}"),
                 body = reply.bodyPreview,
                 threadLabel = stringResource(Res.string.chat_action_thread),
+                parentLabel = stringResource(Res.string.chat_action_parent),
                 onParent = {
                     parent?.parentMessageId?.takeIf(String::isNotBlank)?.let { id ->
                         attention.requestMessageNavigation(channelId = message.channelId, messageId = id)

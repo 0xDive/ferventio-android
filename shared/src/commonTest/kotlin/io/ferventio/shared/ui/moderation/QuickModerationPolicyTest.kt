@@ -5,6 +5,7 @@ import io.ferventio.app.domain.ChatBadge
 import io.ferventio.app.domain.ChatMessage
 import io.ferventio.app.domain.ChatMessageType
 import io.ferventio.app.domain.MessageFlags
+import io.ferventio.app.domain.OutgoingMessageState
 import io.ferventio.shared.settings.SharedLocalUiPreferences
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -16,6 +17,22 @@ class QuickModerationPolicyTest {
         showQuickDelete = true,
         confirmModerationActions = true,
     )
+
+    @Test
+    fun unavailableSessionsAndUnsentMessagesNeverOfferQuickActions() {
+        val pending = message().copy(id = "local-send", outgoingState = OutgoingMessageState.SENDING)
+        for (availability in listOf(
+            moderationTargets(message(), null, true),
+            moderationTargets(pending, "viewer", true),
+            moderationTargets(pending.copy(outgoingState = OutgoingMessageState.FAILED), "viewer", true),
+        )) {
+            assertFalse(availability.canBan)
+            assertFalse(availability.canDelete)
+        }
+        val sent = pending.copy(outgoingState = OutgoingMessageState.SENT, serverMessageId = "twitch-id")
+        assertTrue(moderationTargets(sent, "viewer", true).canDelete)
+        assertFalse(moderationTargets(sent.copy(serverMessageId = ""), "viewer", true).canDelete)
+    }
 
     @Test
     fun moderatorCanBanAndDeleteNormalOtherUserMessage() {

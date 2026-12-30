@@ -553,13 +553,15 @@ fun SettingsMenuRow(
     title: String,
     summary: String? = null,
     enabled: Boolean = true,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = if (compact) 5.dp else 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(

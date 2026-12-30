@@ -22,6 +22,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.Closeable
 
+internal const val TWITCH_PUBLIC_WEB_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
+
 /**
  * Reads the public pinned-chat snapshot used by twitch.tv.
  *
@@ -45,7 +47,7 @@ class TwitchPinnedChatGqlClient : Closeable {
     suspend fun getPinnedChatMessage(channelId: String): PinnedChatMessage? {
         require(channelId.isNotBlank()) { "Не указан Twitch ID канала" }
         val response = client.post(TWITCH_GQL_URL) {
-            header("Client-ID", TWITCH_WEB_CLIENT_ID)
+            header("Client-ID", TWITCH_PUBLIC_WEB_CLIENT_ID)
             header(HttpHeaders.Accept, ContentType.Application.Json.toString())
             contentType(ContentType.Application.Json)
             setBody(requestBody(channelId))
@@ -82,7 +84,6 @@ class TwitchPinnedChatGqlClient : Closeable {
 
     private companion object {
         const val TWITCH_GQL_URL = "https://gql.twitch.tv/gql"
-        const val TWITCH_WEB_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
         const val GET_PINNED_CHAT_OPERATION = "GetPinnedChat"
         const val GET_PINNED_CHAT_HASH =
             "450320a012e0f1704586e55755307ca3f8a4c611d678687cc3e202471a33e615"

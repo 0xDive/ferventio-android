@@ -122,26 +122,27 @@ object ComposerAutocomplete {
         candidates: List<ComposerSuggestion.User>,
         limit: Int,
     ): List<ComposerSuggestion.User> {
-        val normalized = query.trim().lowercase()
-        return candidates.asSequence()
-            .filter { suggestion ->
-                normalized.isEmpty() ||
-                    suggestion.login.contains(normalized, ignoreCase = true) ||
-                    suggestion.displayName.contains(normalized, ignoreCase = true)
-            }
-            .sortedWith(
-                compareBy<ComposerSuggestion.User> {
-                    when {
-                        normalized.isEmpty() -> 1
-                        it.login.equals(normalized, ignoreCase = true) -> 0
-                        it.login.startsWith(normalized, ignoreCase = true) -> 1
-                        it.displayName.startsWith(normalized, ignoreCase = true) -> 2
-                        else -> 3
-                    }
-                }.thenByDescending { it.useCount }
-                    .thenBy { it.login.lowercase() },
-            )
-            .take(limit)
-            .toList()
+        return searchWithLayoutFallback(query.trim().lowercase()) { normalized ->
+            candidates.asSequence()
+                .filter { suggestion ->
+                    normalized.isEmpty() ||
+                        suggestion.login.contains(normalized, ignoreCase = true) ||
+                        suggestion.displayName.contains(normalized, ignoreCase = true)
+                }
+                .sortedWith(
+                    compareBy<ComposerSuggestion.User> {
+                        when {
+                            normalized.isEmpty() -> 1
+                            it.login.equals(normalized, ignoreCase = true) -> 0
+                            it.login.startsWith(normalized, ignoreCase = true) -> 1
+                            it.displayName.startsWith(normalized, ignoreCase = true) -> 2
+                            else -> 3
+                        }
+                    }.thenByDescending { it.useCount }
+                        .thenBy { it.login.lowercase() },
+                )
+                .take(limit)
+                .toList()
+        }
     }
 }

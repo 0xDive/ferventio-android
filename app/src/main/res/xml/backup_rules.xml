@@ -2,6 +2,8 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="ferventio_token.xml" />
     <exclude domain="sharedpref" path="ferventio_settings.xml" />
+    <exclude domain="sharedpref" path="ferventio_viewer_notes.xml" />
+    <exclude domain="sharedpref" path="ferventio_bookmarks.xml" />
     <exclude domain="sharedpref" path="ferventio_device_credentials.xml" />
     <exclude domain="file" path="foss-crash-reports" />
 </full-backup-content>

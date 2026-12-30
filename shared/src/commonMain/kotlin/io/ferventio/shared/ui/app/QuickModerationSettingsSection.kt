@@ -1,14 +1,9 @@
 package io.ferventio.shared.ui.app
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,47 +25,22 @@ internal fun QuickModerationSettingsSection() {
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(top = 8.dp),
     )
-    LocalPreferenceSwitchRow(
+    SettingsSwitchRow(
         label = stringResource(Res.string.quick_moderation_show_ban),
         checked = localPreferences.preferences.showQuickBan,
         onCheckedChange = localPreferences::setShowQuickBan,
     )
-    LocalPreferenceSwitchRow(
+    SettingsSwitchRow(
         label = stringResource(Res.string.quick_moderation_show_delete),
         checked = localPreferences.preferences.showQuickDelete,
         onCheckedChange = localPreferences::setShowQuickDelete,
     )
-    LocalPreferenceSwitchRow(
+    SettingsSwitchRow(
         label = stringResource(Res.string.quick_moderation_confirm_actions),
         checked = localPreferences.preferences.confirmModerationActions,
         onCheckedChange = localPreferences::setConfirmModerationActions,
     )
     ModerationSwipeSettings(localPreferences.preferences.moderationSwipes) { value ->
         localPreferences.update { it.copy(moderationSwipes = value) }
-    }
-}
-
-@Composable
-internal fun LocalPreferenceSwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
     }
 }

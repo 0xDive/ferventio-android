@@ -59,6 +59,7 @@ data class TwitchStreamInfo(
     val viewerCount: Int,
     val title: String,
     val gameName: String,
+    val thumbnailUrl: String? = null,
 )
 
 data class TwitchCategory(
@@ -490,6 +491,7 @@ data class FerventioUiState(
     val selectedChannelId: String? = null,
     val requestedMainSection: MainSection? = null,
     val pinnedChannelIds: List<String> = emptyList(),
+    val deviceAlerts: DeviceAlerts = DeviceAlerts(),
     val channelTabTitles: Map<String, String> = emptyMap(),
     val recentChannelIds: List<String> = emptyList(),
     val channelAttention: Map<String, ChannelAttention> = emptyMap(),
@@ -558,7 +560,7 @@ data class FerventioUiState(
     val userCardTimeoutPresetsSeconds: List<Int> = listOf(10, 60, 600, 3_600, 86_400),
     val userCardShowBanAction: Boolean = true,
     val userCardModerationActionOrder: List<String> = emptyList(),
-    val replyComposerTargets: Map<String, String> = emptyMap(),
+    val replyComposerTargets: Map<String, ChatMessage> = emptyMap(),
     val replyNotificationsEnabled: Boolean = true,
     val notificationPreferences: NotificationPreferences = NotificationPreferences(),
     val rateLimitsByChannel: Map<String, ChatRateLimitState> = emptyMap(),

@@ -1,6 +1,8 @@
 package io.ferventio.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -88,7 +90,10 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.IconButton
+import io.ferventio.app.domain.swapKeyboardLayout
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -236,10 +241,21 @@ import coil3.compose.rememberAsyncImagePainter
 import androidx.core.graphics.toColorInt
 
 
+internal fun switchDraftLayout(value: TextFieldValue): TextFieldValue {
+    val selected = value.selection
+    val start = if (selected.collapsed) 0 else selected.min
+    val end = if (selected.collapsed) value.text.length else selected.max
+    val converted = swapKeyboardLayout(value.text.substring(start, end))
+    return TextFieldValue(value.text.replaceRange(start, end, converted), selected)
+}
+
 @Composable
 internal fun EmoteDetailsDialog(
     info: EmoteDisplayInfo,
     onDismiss: () -> Unit,
+    favoriteLabel: String? = null,
+    favorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     val animationLabel = localizedString(if (info.animated) "Анимированный" else "Статический")
@@ -250,12 +266,21 @@ internal fun EmoteDetailsDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { VerbatimText(info.code) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                VerbatimText(info.code, Modifier.weight(1f))
+                if (favoriteLabel != null) {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(if (favorite) Icons.Default.Star else Icons.Default.StarBorder, favoriteLabel)
+                    }
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 LayeredEmoteImage(
                     urls = info.urls,
@@ -428,9 +453,16 @@ internal fun replaceCurrentEmoteToken(input: String, code: String): String {
     return "$prefix$code "
 }
 
-internal fun insertEmoteAtEnd(input: String, code: String): String = buildString {
-    append(input.trimEnd())
-    if (isNotEmpty()) append(' ')
-    append(code)
-    append(' ')
+internal fun insertComposerEmote(value: TextFieldValue, code: String): TextFieldValue {
+    if (code.isBlank()) return value
+    val before = value.text.substring(0, value.selection.min)
+    val after = value.text.substring(value.selection.max)
+    val prefix = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+    val token = before + prefix + code
+    val needsSpace = after.isEmpty() || !after.first().isWhitespace()
+    val spacer = if (needsSpace && token.length < 500) " " else ""
+    val text = token + spacer + after
+    if (text.length > 500) return value
+    val cursor = token.length + if (spacer.isNotEmpty() || !needsSpace) 1 else 0
+    return TextFieldValue(text, TextRange(cursor))
 }

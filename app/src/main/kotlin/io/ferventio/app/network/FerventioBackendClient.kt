@@ -48,6 +48,7 @@ class FerventioBackendClient {
         installationId: String,
         deviceSecret: String,
         appCallbackUri: String,
+        includeFollows: Boolean = false,
     ): BackendAuthorizationStart {
         val response = client.post("${serverUrl.normalized()}/v1/auth/mobile/start") {
             contentType(ContentType.Application.Json)
@@ -66,7 +67,7 @@ class FerventioBackendClient {
         return BackendAuthorizationStart(
             authorizationUrl = validateAuthorizationUrl(
                 serverUrl = serverUrl,
-                authorizationUrl = root.requiredString("authorizationUrl"),
+                authorizationUrl = root.selectAuthorizationUrl(includeFollows),
             ),
             state = root.requiredString("state"),
             expiresAtEpochMillis = expiresAtMillis,
@@ -410,4 +411,10 @@ data class BackendSettingsHistoryEntry(
 sealed interface BackendSettingsPutResult {
     data class Success(val snapshot: BackendSettingsSnapshot) : BackendSettingsPutResult
     data class Conflict(val snapshot: BackendSettingsSnapshot) : BackendSettingsPutResult
+}
+internal fun JsonObject.selectAuthorizationUrl(includeFollows: Boolean): String {
+    val key = if (includeFollows) "followAuthorizationUrl" else "authorizationUrl"
+    return this[key]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+        ?: if (includeFollows) error("Для доступа к отслеживаемым каналам нужно обновить сервер Ferventio")
+        else error("Сервер не вернул ссылку авторизации")
 }

@@ -15,7 +15,14 @@ import io.ferventio.app.data.SettingsBackupImportResult
 import io.ferventio.app.data.local.ChatHistoryRepository
 import io.ferventio.app.emote.EmoteProviderContext
 import io.ferventio.app.emote.EmoteRepository
+import io.ferventio.app.twitch.ChannelSuggestionPage
+import io.ferventio.app.twitch.FOLLOWED_CHANNELS_SCOPE
 import io.ferventio.app.twitch.TwitchApiClient
+import io.ferventio.app.twitch.LogSource
+import io.ferventio.app.twitch.ViewerLogPage
+import io.ferventio.app.twitch.LogAccessDenied
+import io.ferventio.app.twitch.archiveLogs
+import io.ferventio.app.twitch.moderatorLogs
 import io.ferventio.app.twitch.TwitchPinnedChatGqlClient
 import io.ferventio.app.twitch.TwitchPinnedChatGqlException
 import io.ferventio.app.twitch.TwitchUnofficialChattersClient
@@ -116,6 +123,7 @@ class FerventioController(
     private val eventSubMaintenanceRuntime = TwitchEventSubTransportMaintenanceRuntime()
     @Volatile
     private var activeEventSubSessionId: String? = null
+    private val pendingAutoModDecisions = ConcurrentHashMap.newKeySet<String>()
     private val pinnedMessageRefreshJobs = ConcurrentHashMap<String, Job>()
     private val pinnedMessageRequestGenerations = ConcurrentHashMap<String, AtomicLong>()
     private val recentMessagesJobs = ConcurrentHashMap<String, Job>()
@@ -168,6 +176,9 @@ class FerventioController(
     private val parsedThirdPartyEmotesByChannel = ConcurrentHashMap<String, Map<String, ThirdPartyEmoteAsset>>()
     @Volatile
     private var networkAvailable: Boolean = false
+    @Volatile
+    private var appForeground = false
+    private val chatRecovery = ChatRecovery()
     private val historyWriteQueue = Channel<HistoryWriteRequest>(Channel.UNLIMITED)
     @Suppress("unused")
     private val historyWriterJob = scope.launch {
@@ -261,7 +272,7 @@ class FerventioController(
                     credentials = null
                     accessLeaseFallbackActive = false
                     val permanentFailure = error.isPermanentAuthenticationFailure()
-                    if (permanentFailure) tokenStore.clear()
+                    if (permanentFailure) tokenStore.requireReauthorization()
                     restoreAnonymousChannelsAndConnect(
                         warning = if (permanentFailure) {
                             "Сессия Ferventio завершена: ${error.userMessage()}"
@@ -280,7 +291,11 @@ class FerventioController(
         }
     }
 
-    fun startServerAuthorization() {
+    fun startServerAuthorization() = startServerAuthorization(includeFollows = false)
+
+    fun authorizeChannelSuggestions() = startServerAuthorization(includeFollows = true)
+
+    private fun startServerAuthorization(includeFollows: Boolean) {
         val serverUrl = runCatching {
             FerventioServerUrlPolicy.validate(BuildConfig.FERVENTIO_SERVER_URL).baseUrl
         }.getOrElse { error ->
@@ -309,6 +324,7 @@ class FerventioController(
                         installationId = id,
                         deviceSecret = secret,
                         appCallbackUri = "${BuildConfig.APPLICATION_ID}://oauth/callback",
+                        includeFollows = includeFollows,
                     )
                 }
                 settingsStore.savePendingAuth(
@@ -423,10 +439,76 @@ class FerventioController(
         cancelServerAuthorization(updateState = true)
     }
 
+    internal suspend fun loadChannelSuggestions(cursor: String?): ChannelSuggestionPage {
+        val current = mutableState.value
+        val session = current.session ?: return ChannelSuggestionPage()
+        return withAuthenticationRetry { context ->
+            check(context.session.userId == session.userId)
+            val follows = FOLLOWED_CHANNELS_SCOPE in session.scopes
+            // Fetch live authors first, even when they aren't in the first 100 follows.
+            val live = if (follows && (cursor == null || cursor.startsWith("live:"))) {
+                try {
+                    api.getFollowedStreams(session.clientId, context.accessToken, session.userId, cursor?.removePrefix("live:"))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (cursor != null) throw error
+                    null
+                }
+            } else null
+            val page = when {
+                live != null && live.channels.isNotEmpty() -> live.copy(
+                    cursor = live.cursor?.let { "live:$it" } ?: "all:",
+                )
+                follows -> {
+                    val after = cursor?.substringAfter("all:", "")?.ifEmpty { null }
+                    val followed = api.getFollowedChannels(session.clientId, context.accessToken, session.userId, after)
+                    followed.copy(cursor = followed.cursor?.let { "all:$it" })
+                }
+                else -> {
+                    val ids = (listOf(session.userId) + current.moderatedChannelIds).distinct()
+                    val users = api.getUsersByIds(session.clientId, context.accessToken, ids)
+                    ChannelSuggestionPage(users.map { ChatChannel(it.id, it.login, it.displayName, it.profileImageUrl) })
+                }
+            }
+            val ids = page.channels.map { it.id }
+            if (ids.isEmpty()) return@withAuthenticationRetry page
+            coroutineScope {
+                val streams = async {
+                    if (live != null) page.streams else optionalChannelDetails {
+                        api.getStreams(session.clientId, context.accessToken, ids.toSet())
+                    }
+                }
+                val avatars = if (follows && current.showAvatars) {
+                    optionalChannelDetails {
+                        api.getUsersByIds(session.clientId, context.accessToken, ids)
+                            .associate { it.id to it.profileImageUrl }
+                    }
+                } else emptyMap()
+                page.copy(
+                    channels = page.channels.map { it.copy(profileImageUrl = avatars[it.id] ?: it.profileImageUrl) },
+                    streams = streams.await(),
+                )
+            }
+        }
+    }
+
+    private suspend fun <T> optionalChannelDetails(load: suspend () -> Map<String, T>): Map<String, T> =
+        try {
+            load()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyMap()
+        }
+
     fun addChannel(loginInput: String) {
         val login = loginInput.trim().removePrefix("#").lowercase()
         if (login.isEmpty()) return showError("Укажи имя канала")
-        if (mutableState.value.channels.any { it.login == login }) return
+        mutableState.value.channels.firstOrNull { it.login.equals(login, ignoreCase = true) }?.let {
+            selectChannel(it.id)
+            return
+        }
         if (mutableState.value.channels.size >= MAX_CHANNELS) {
             return showError("Можно открыть до $MAX_CHANNELS каналов")
         }
@@ -648,7 +730,18 @@ class FerventioController(
     fun markChannelRead(channelId: String) {
         val current = mutableState.value
         val canMarkRead = ChannelReadPolicy.canMarkRead(channelId, current.visibleChannelIds)
-        if (!canMarkRead || channelId !in current.channelAttention) return
+        if (!canMarkRead) return
+        clearChannelAttention(channelId)
+    }
+
+    // Only an explicit menu action may acknowledge a channel outside the visible splits.
+    fun markChannelReadFromMenu(channelId: String) {
+        if (mutableState.value.channels.none { it.id == channelId }) return
+        clearChannelAttention(channelId)
+    }
+
+    private fun clearChannelAttention(channelId: String) {
+        if (channelId !in mutableState.value.channelAttention) return
         mutableState.update { state ->
             var unreadForChannel = 0
             val updatedEntries = mapLegacyListIfChanged(state.attentionEntries) { entry ->
@@ -763,8 +856,8 @@ class FerventioController(
         )
         var shouldPersist = false
         mutableState.update { state ->
-            if (state.attentionEntries.any { it.messageId == messageId }) return@update state
-            shouldPersist = true
+            shouldPersist = state.attentionEntries.none { it.messageId == messageId }
+            if (!shouldPersist) return@update state
             val previous = state.channelAttention[channelId] ?: ChannelAttention()
             state.copy(
                 attentionEntries = prependLegacyDistinctByKeyBounded(
@@ -809,7 +902,7 @@ class FerventioController(
                 val updated = currentAttention.copy(
                     mentionCount = (currentAttention.mentionCount - 1).coerceAtLeast(0),
                 )
-                if (updated.hasUnread) {
+                if (updated.hasUnread || updated.mentionCount > 0) {
                     state.channelAttention + (resolvedChannelId to updated)
                 } else {
                     state.channelAttention - resolvedChannelId
@@ -1059,6 +1152,7 @@ class FerventioController(
     fun updateDraft(channelId: String, value: String) {
         if (channelId.isBlank()) return
         val normalized = value.take(MAX_DRAFT_LENGTH)
+        if (mutableState.value.draftsByChannel[channelId].orEmpty() == normalized) return
         mutableState.update { state ->
             val previous = state.draftsByChannel[channelId].orEmpty()
             if (previous == normalized) {
@@ -1169,6 +1263,11 @@ class FerventioController(
         }
     }
 
+    fun setDeviceAlerts(value: DeviceAlerts) {
+        settingsStore.deviceAlerts = value
+        mutableState.update { it.copy(deviceAlerts = value) }
+    }
+
     fun setNotificationPreferences(value: NotificationPreferences) {
         val normalized = value.normalized()
         settingsStore.notificationPreferences = normalized
@@ -1239,8 +1338,49 @@ class FerventioController(
         mutableState.update { it.copy(customCommands = commands, customCommandStatusMessage = status) }
     }
 
+    internal val bookmarks get() = settingsStore.bookmarks
+
+    internal suspend fun openBookmark(saved: ChatMessage): Boolean {
+        val state = mutableState.value
+        val channel = state.channels.firstOrNull {
+            it.id == saved.channelId || (saved.channelId.startsWith("irc:") && it.login.equals(saved.channelLogin, true))
+        }
+        val live = state.messagesByChannel[channel?.id].orEmpty().firstOrNull {
+            it.id == saved.id || it.id == saved.serverMessageId || (it.serverMessageId != null &&
+                it.serverMessageId == (saved.serverMessageId ?: saved.id))
+        }
+        val actual = live ?: historyRepository.loadMessageContext(saved.id, 1).firstOrNull {
+            it.id == saved.id && it.channelId == saved.channelId
+        } ?: return false
+        if (state.session?.userId != mutableState.value.session?.userId || actual.isDeleted ||
+            actual.userId != saved.userId || messageRuleEvaluator.evaluate(actual).isIgnored) return false
+        if (live != null) {
+            navigateToMessage(live.channelId, live.id)
+            return true
+        }
+        return prepareSearchMessage(actual, navigate = true)
+    }
+
+    private fun purgeBookmarks(channelId: String, messageId: String? = null, userId: String? = null) {
+        val login = mutableState.value.channels.firstOrNull { it.id == channelId }?.login
+        scope.launch(Dispatchers.IO) { bookmarks.purge(channelId, login, messageId, userId) }
+    }
+
     suspend fun searchLocalHistory(request: ChatSearchRequest): Result<List<ChatMessage>> =
         historyRepository.searchMessages(request)
+
+    internal suspend fun storedThread(target: ChatMessage): List<ChatMessage> {
+        val state = mutableState.value
+        if (!state.localHistoryEnabled) return emptyList()
+        return historyRepository.loadReplyThread(target, state.messagesByChannel[target.channelId].orEmpty())
+    }
+
+    internal suspend fun storedViewerMessages(): List<ChatMessage> {
+        val state = mutableState.value
+        val card = state.userCard.data ?: return emptyList()
+        if (!state.localHistoryEnabled || card.user.id.isBlank()) return emptyList()
+        return historyRepository.loadViewerMessages(card.channelId, card.user.id)
+    }
 
     suspend fun loadSearchContext(messageId: String, radius: Int = 3): Result<List<ChatMessage>> =
         runCatching { historyRepository.loadMessageContext(messageId, radius) }
@@ -1328,9 +1468,27 @@ class FerventioController(
     fun navigateToMessage(channelId: String, messageId: String) {
         if (messageId.isBlank()) return
         selectChannel(channelId)
+        requestMessageNavigation(channelId, messageId)
+    }
+
+    internal fun requestMessageNavigation(channelId: String, messageId: String) {
         mutableState.update { state ->
             state.copy(messageNavigationTargets = state.messageNavigationTargets + (channelId to messageId))
         }
+    }
+
+    fun replyToViewerMessage(message: ChatMessage) {
+        val state = mutableState.value
+        val data = state.userCard.data ?: return
+        if (!state.isAuthenticated || message.channelId != data.channelId || message.userId != data.user.id ||
+            state.channels.none { it.id == data.channelId }) return
+        val target = state.messagesByChannel[data.channelId].orEmpty().firstOrNull {
+            it.id == message.id || it.serverMessageId == (message.serverMessageId ?: message.id)
+        } ?: message
+        if (target.isDeleted || target.isSystem || target.userId != data.user.id ||
+            messageRuleEvaluator.evaluate(target).isIgnored) return
+        selectChannel(data.channelId)
+        mutableState.update { it.withReplyTarget(data.channelId, target).copy(userCard = UserCardUiState()) }
     }
 
     fun replyFromUserCard() {
@@ -1338,12 +1496,15 @@ class FerventioController(
         val targetId = data.sourceMessageId
             ?: data.recentMessages.lastOrNull()?.id
             ?: return showError("Нет сообщения, на которое можно ответить")
+        val target = (mutableState.value.messagesByChannel[data.channelId].orEmpty().asSequence() +
+            data.recentMessages.asSequence()).firstOrNull {
+            it.channelId == data.channelId && (it.id == targetId || it.serverMessageId == targetId)
+        } ?: return showError("Нет сообщения, на которое можно ответить")
         selectChannel(data.channelId)
         mutableState.update { state ->
-            state.copy(
+            state.withReplyTarget(data.channelId, target).copy(
                 userCard = UserCardUiState(),
                 messageNavigationTargets = state.messageNavigationTargets + (data.channelId to targetId),
-                replyComposerTargets = state.replyComposerTargets + (data.channelId to targetId),
             )
         }
     }
@@ -1363,12 +1524,8 @@ class FerventioController(
         closeUserCard()
     }
 
-    fun consumeReplyComposerTarget(channelId: String, messageId: String) {
-        mutableState.update { state ->
-            if (state.replyComposerTargets[channelId] != messageId) state else state.copy(
-                replyComposerTargets = state.replyComposerTargets - channelId,
-            )
-        }
+    fun setReplyTarget(channelId: String, message: ChatMessage?) {
+        mutableState.update { it.withReplyTarget(channelId, message) }
     }
 
     fun consumeMessageNavigation(channelId: String, messageId: String) {
@@ -1517,6 +1674,9 @@ class FerventioController(
     }
 
     fun onAppBackgrounded() {
+        appForeground = false
+        stopPinnedMessageRefreshes(clearSnapshots = false)
+        stopRecentMessagesLoads()
         val positions = (mutableState.value.scrollPositionsByChannel + liveScrollPositions).values.toList()
         scrollSaveJobs.values.forEach { job -> job.cancel() }
         scrollSaveJobs.clear()
@@ -1697,7 +1857,10 @@ class FerventioController(
 
     fun clearLocalHistory() {
         scope.launch {
-            runCatching { historyRepository.clearAll() }
+            runCatching {
+                historyRepository.clearAll()
+                withContext(Dispatchers.IO) { bookmarks.clear() }
+            }
                 .onSuccess {
                     mutableState.update { state ->
                         state.copy(
@@ -1948,13 +2111,46 @@ class FerventioController(
         mutableState.update { it.copy(userCard = UserCardUiState()) }
     }
 
+    internal suspend fun viewerLogs(
+        card: UserCardData, source: LogSource, cursor: String?,
+    ): ViewerLogPage {
+        val current = mutableState.value
+        check(!performanceScenarioActive && networkAvailable)
+        val channel = current.channels.first { it.id == card.channelId }
+        val account = current.session?.userId
+        fun verifyAccess() {
+            val state = mutableState.value
+            val active = state.userCard.data
+            if (state.session?.userId != account || active?.channelId != card.channelId || active.user.id != card.user.id) {
+                throw LogAccessDenied()
+            }
+            if (source == LogSource.MODERATOR &&
+                (account == null || (channel.id != account && channel.id !in state.moderatedChannelIds))
+            ) throw LogAccessDenied()
+        }
+        verifyAccess()
+        val page = when (source) {
+            LogSource.ARCHIVE -> archiveLogs(channel, card.user.id, cursor)
+            LogSource.MODERATOR -> withAuthenticationRetry { auth ->
+                verifyAccess()
+                if (auth.session.userId != account) throw LogAccessDenied()
+                moderatorLogs(channel.id, card.user.id, cursor, auth.session.clientId, auth.accessToken)
+            }
+        }
+        verifyAccess()
+        return page
+    }
+
     fun openUserCard(message: ChatMessage) {
         val channel = mutableState.value.channels.firstOrNull { it.id == message.channelId } ?: return
         val session = mutableState.value.session
         val accessToken = credentials?.accessToken
         val recent = mutableState.value.messagesByChannel[message.channelId].orEmpty()
-            .filter { it.userId == message.userId }
-            .takeLast(50)
+            .filter { it.userId == message.userId }.takeLast(50)
+            .let { messages ->
+                if (message.id.isBlank() || message.id.startsWith("usercard-") || messages.any { it.id == message.id }) messages
+                else (messages + message).sortedBy { it.timestampMillis }
+            }
         val latestBadgedMessage = (recent + message)
             .lastOrNull { it.badges.isNotEmpty() }
         val badges = latestBadgedMessage?.badges.orEmpty()
@@ -2625,7 +2821,7 @@ class FerventioController(
         mutableState.update { state ->
             state.copy(
                 requestedMainSection = MainSection.MODERATION,
-                moderation = state.moderation.copy(selectedChannelId = channelId),
+                moderation = state.moderation.selectChannel(channelId),
             )
         }
         refreshModerationDashboard(channelId)
@@ -3129,7 +3325,7 @@ class FerventioController(
             channelId in mutableState.value.moderatedChannelIds
         if (!allowed) return showError("У тебя нет прав модератора в этом канале")
         mutableState.update { state ->
-            state.copy(moderation = state.moderation.copy(selectedChannelId = channelId, errorMessage = null))
+            state.copy(moderation = state.moderation.selectChannel(channelId))
         }
         refreshModerationDashboard(channelId)
     }
@@ -3140,8 +3336,7 @@ class FerventioController(
         val observed = observedChatters(current, channelId)
         mutableState.update { state ->
             state.copy(
-                moderation = state.moderation.copy(
-                    selectedChannelId = channelId,
+                moderation = state.moderation.selectChannel(channelId).copy(
                     peopleTab = ModerationPeopleTab.CHATTERS,
                     chatters = observed,
                     chattersAreComplete = false,
@@ -3164,8 +3359,7 @@ class FerventioController(
         if (targetChannelId !in mutableState.value.moderatedChannelIds) return
         mutableState.update { state ->
             state.copy(
-                moderation = state.moderation.copy(
-                    selectedChannelId = targetChannelId,
+                moderation = state.moderation.selectChannel(targetChannelId).copy(
                     isLoading = true,
                     errorMessage = null,
                 ),
@@ -3181,9 +3375,11 @@ class FerventioController(
                 )
             }
             mutableState.update { state ->
+                if (state.moderation.selectedChannelId != channel.id || state.session?.userId != session.userId) {
+                    return@update state
+                }
                 state.copy(
                     moderation = state.moderation.copy(
-                        selectedChannelId = channel.id,
                         isLoading = false,
                         chatSettings = settings.getOrNull() ?: state.moderation.chatSettings
                             ?.takeIf { it.channelId == targetChannelId },
@@ -3191,7 +3387,10 @@ class FerventioController(
                     ),
                 )
             }
-            refreshModerationPeople(stateTab = mutableState.value.moderation.peopleTab)
+            val latest = mutableState.value
+            if (latest.moderation.selectedChannelId == channel.id && latest.session?.userId == session.userId) {
+                refreshModerationPeople(stateTab = latest.moderation.peopleTab)
+            }
         }
     }
 
@@ -3250,7 +3449,7 @@ class FerventioController(
                 }
                 val remote = official ?: unofficial
                 mutableState.update { state ->
-                    if (state.moderation.selectedChannelId != channelId) return@update state
+                    if (!state.moderation.acceptsPeopleResult(channelId, stateTab)) return@update state
                     state.copy(
                         moderation = state.moderation.copy(
                             peopleTab = ModerationPeopleTab.CHATTERS,
@@ -3285,6 +3484,7 @@ class FerventioController(
                 ModerationPeopleTab.MODERATORS -> {
                     if (channelId != session.userId) {
                         updateModerationPeopleResult(
+                            channelId = channelId,
                             tab = stateTab,
                             error = IllegalStateException(
                                 "Twitch API выдаёт полный список модераторов только владельцу канала",
@@ -3292,7 +3492,7 @@ class FerventioController(
                         ) { it.copy(moderators = emptyList()) }
                     } else {
                         val result = runCatching { api.getModerators(session.clientId, accessToken, channelId) }
-                        updateModerationPeopleResult(stateTab, result.exceptionOrNull()) { moderation ->
+                        updateModerationPeopleResult(channelId, stateTab, result.exceptionOrNull()) { moderation ->
                             moderation.copy(moderators = result.getOrNull() ?: moderation.moderators)
                         }
                     }
@@ -3300,6 +3500,7 @@ class FerventioController(
                 ModerationPeopleTab.VIPS -> {
                     if (channelId != session.userId) {
                         updateModerationPeopleResult(
+                            channelId = channelId,
                             tab = stateTab,
                             error = IllegalStateException(
                                 "Twitch API выдаёт полный список VIP только владельцу канала",
@@ -3307,7 +3508,7 @@ class FerventioController(
                         ) { it.copy(vips = emptyList()) }
                     } else {
                         val result = runCatching { api.getVips(session.clientId, accessToken, channelId) }
-                        updateModerationPeopleResult(stateTab, result.exceptionOrNull()) { moderation ->
+                        updateModerationPeopleResult(channelId, stateTab, result.exceptionOrNull()) { moderation ->
                             moderation.copy(vips = result.getOrNull() ?: moderation.vips)
                         }
                     }
@@ -3315,6 +3516,7 @@ class FerventioController(
                 ModerationPeopleTab.BANNED -> {
                     if (channelId != session.userId) {
                         updateModerationPeopleResult(
+                            channelId = channelId,
                             tab = stateTab,
                             error = IllegalStateException(
                                 "Twitch API выдаёт полный список банов и timeout только владельцу канала",
@@ -3322,7 +3524,7 @@ class FerventioController(
                         ) { it.copy(bannedUsers = emptyList()) }
                     } else {
                         val result = runCatching { api.getBannedUsers(session.clientId, accessToken, channelId) }
-                        updateModerationPeopleResult(stateTab, result.exceptionOrNull()) { moderation ->
+                        updateModerationPeopleResult(channelId, stateTab, result.exceptionOrNull()) { moderation ->
                             moderation.copy(bannedUsers = result.getOrNull() ?: moderation.bannedUsers)
                         }
                     }
@@ -3354,11 +3556,13 @@ class FerventioController(
     }
 
     private fun updateModerationPeopleResult(
+        channelId: String,
         tab: ModerationPeopleTab,
         error: Throwable?,
         transform: (ModerationUiState) -> ModerationUiState,
     ) {
         mutableState.update { state ->
+            if (!state.moderation.acceptsPeopleResult(channelId, tab)) return@update state
             state.copy(
                 moderation = transform(state.moderation).copy(
                     peopleTab = tab,
@@ -3386,15 +3590,17 @@ class FerventioController(
     fun decideAutoModMessage(messageId: String, approve: Boolean) {
         val current = mutableState.value
         val session = current.session ?: return showError("Нет Twitch-сессии")
-        val accessToken = credentials?.accessToken ?: return showError("Нет OAuth-токена")
+        if (credentials == null) return showError("Нет OAuth-токена")
         val held = current.moderation.autoModQueue.firstOrNull {
             it.messageId == messageId && it.status == AutoModMessageStatus.HELD
         }
             ?: return showError("Сообщение AutoMod уже обработано")
         if (held.channelId !in current.moderatedChannelIds) return showError("Нет прав модератора")
+        if (!pendingAutoModDecisions.add(messageId)) return
         scope.launch {
             runCatching {
                 withAuthenticationRetry { context ->
+                    check(context.session.userId == session.userId) { "Аккаунт Twitch изменился" }
                     api.manageHeldAutoModMessage(
                         clientId = context.session.clientId,
                         token = context.accessToken,
@@ -3407,7 +3613,7 @@ class FerventioController(
                 val status = if (approve) AutoModMessageStatus.APPROVED else AutoModMessageStatus.DENIED
                 mutableState.update { state ->
                     val updatedQueue = mapLegacyListIfChanged(state.moderation.autoModQueue) { item ->
-                        if (item.messageId == messageId && item.status != status) {
+                        if (item.messageId == messageId && item.status == AutoModMessageStatus.HELD) {
                             item.copy(status = status)
                         } else {
                             item
@@ -3419,12 +3625,13 @@ class FerventioController(
                 }
                 showNotice(if (approve) "Сообщение AutoMod разрешено" else "Сообщение AutoMod отклонено")
             }.onFailure { error ->
+                if (error is CancellationException) throw error
                 if (error is TwitchApiException && error.statusCode == 404) {
                     mutableState.update { state ->
                         val updatedQueue = mapLegacyListIfChanged(state.moderation.autoModQueue) { item ->
                             if (
                                 item.messageId == messageId &&
-                                item.status != AutoModMessageStatus.EXPIRED
+                                item.status == AutoModMessageStatus.HELD
                             ) {
                                 item.copy(status = AutoModMessageStatus.EXPIRED)
                             } else {
@@ -3440,7 +3647,7 @@ class FerventioController(
                     showError(error.userMessage())
                 }
             }
-        }
+        }.invokeOnCompletion { pendingAutoModDecisions.remove(messageId) }
     }
 
     fun clearModeratedChat(channelId: String) {
@@ -3551,8 +3758,30 @@ class FerventioController(
         )
     }
 
+    internal suspend fun channelStream(channelId: String): io.ferventio.app.domain.TwitchStreamInfo? {
+        val viewer = checkNotNull(mutableState.value.session).userId
+        check(networkAvailable && !performanceScenarioActive && channelId.toLongOrNull() != null)
+        return withAuthenticationRetry { context ->
+            check(context.session.userId == viewer)
+            api.getStream(context.session.clientId, context.accessToken, channelId)
+        }
+    }
+
+    suspend fun liveViewerCounts(channelIds: Set<String>): Map<String, Int> {
+        val current = mutableState.value
+        val session = current.session ?: return emptyMap()
+        if (performanceScenarioActive || !networkAvailable) return emptyMap()
+        val ids = current.channels.map(ChatChannel::id).intersect(channelIds)
+        if (ids.isEmpty()) return emptyMap()
+        return withAuthenticationRetry { context ->
+            if (context.session.userId != session.userId) return@withAuthenticationRetry emptyMap()
+            api.getStreams(session.clientId, context.accessToken, ids).mapValues { it.value.viewerCount }
+        }
+    }
+
     fun onAppForegrounded() {
         if (performanceScenarioActive) return
+        appForeground = true
         if (credentials != null || tokenStore.load() != null) {
             // Validate/refresh first. Reconnecting immediately with the access token captured
             // before validation can revive EventSub with a token that expired in background.
@@ -3561,7 +3790,7 @@ class FerventioController(
             reconnectCurrentTransport(force = false, reason = "Приложение снова активно")
         }
         mutableState.value.selectedChannelId?.let(::refreshPinnedMessage)
-        scheduleRecentMessagesLoad(activeRecentMessageChannels(), force = true)
+        scheduleRecentMessagesLoad(activeRecentMessageChannels(), refreshIfStale = true)
         if (settingsStore.settingsSyncEnabled) scheduleSettingsSync(immediate = true)
     }
 
@@ -3574,7 +3803,7 @@ class FerventioController(
             reconnectCurrentTransport(force = false, reason = "Сеть снова доступна")
         }
         mutableState.value.selectedChannelId?.let(::refreshPinnedMessage)
-        scheduleRecentMessagesLoad(activeRecentMessageChannels(), force = true)
+        scheduleRecentMessagesLoad(activeRecentMessageChannels())
     }
 
     fun onNetworkLost() {
@@ -3583,6 +3812,7 @@ class FerventioController(
         val current = mutableState.value
         if (current.channels.isEmpty()) return
 
+        chatRecovery.onStatus(ConnectionStatus.RECONNECTING)
         stopRecentMessagesLoads()
         stopAllChatTransports()
         mutableState.update {
@@ -3639,7 +3869,7 @@ class FerventioController(
             showError("Нет Twitch-сессии")
             return false
         }
-        val accessToken = credentials?.accessToken ?: run {
+        if (credentials == null) {
             showError("Нет OAuth-токена")
             return false
         }
@@ -3650,7 +3880,8 @@ class FerventioController(
         val isAction = text.startsWith("/me ")
         val visibleText = if (isAction) text.removePrefix("/me ") else text
         val parent = replyParentMessageId?.let { parentId ->
-            current.messagesByChannel[channel.id].orEmpty().firstOrNull { it.id == parentId }
+            current.replyComposerTargets[channel.id]?.takeIf { it.id == parentId || it.serverMessageId == parentId }
+                ?: current.messagesByChannel[channel.id].orEmpty().firstOrNull { it.id == parentId || it.serverMessageId == parentId }
         }
         val profile = current.userProfilesById[session.userId]
         val localId = "local:${UUID.randomUUID()}"
@@ -3670,7 +3901,7 @@ class FerventioController(
             timestamp = Instant.now().toString(),
             reply = parent?.let { message ->
                 ReplyContext(
-                    parentMessageId = message.id,
+                    parentMessageId = replyParentMessageId,
                     parentMessageBody = message.text,
                     parentUserId = message.userId,
                     parentUserLogin = message.userLogin,
@@ -3693,7 +3924,6 @@ class FerventioController(
             localMessageId = localId,
             channel = channel,
             session = session,
-            accessToken = accessToken,
             wireText = text,
             replyParentMessageId = replyParentMessageId,
         )
@@ -3704,40 +3934,16 @@ class FerventioController(
         if (message.outgoingState != OutgoingMessageState.FAILED) return
         val current = mutableState.value
         val session = current.session ?: return showError("Нет Twitch-сессии")
-        val accessToken = credentials?.accessToken ?: return showError("Нет OAuth-токена")
+        if (credentials == null) return showError("Нет OAuth-токена")
         val channel = current.channels.firstOrNull { it.id == message.channelId }
             ?: return showError("Канал больше не открыт")
-        mutableState.update { state ->
-            val existing = state.messagesByChannel[channel.id].orEmpty()
-            val updatedMessages = mapLegacyListIfChanged(existing) { current ->
-                if (current.id == message.id) {
-                    current.copy(
-                        outgoingState = OutgoingMessageState.SENDING,
-                        outgoingError = null,
-                    )
-                } else {
-                    current
-                }
-            }
-            state.copy(
-                messagesByChannel = updatedMessages?.let { updated ->
-                    state.messagesByChannel + (channel.id to updated)
-                } ?: state.messagesByChannel,
-                rateLimitsByChannel = if (channel.id in state.rateLimitsByChannel) {
-                    state.rateLimitsByChannel - channel.id
-                } else {
-                    state.rateLimitsByChannel
-                },
-            )
-        }
-        val wireText = if (message.isAction) "/me ${message.text}" else message.text
+        val retry = mutableState.claimOutgoingRetry(channel.id, message.id, session.userId) ?: return
         launchOutgoingSend(
-            localMessageId = message.id,
+            localMessageId = retry.id,
             channel = channel,
             session = session,
-            accessToken = accessToken,
-            wireText = wireText,
-            replyParentMessageId = message.reply?.parentMessageId,
+            wireText = if (retry.isAction) "/me ${retry.text}" else retry.text,
+            replyParentMessageId = retry.reply?.parentMessageId,
         )
     }
 
@@ -3766,13 +3972,13 @@ class FerventioController(
         localMessageId: String,
         channel: ChatChannel,
         session: TwitchSession,
-        accessToken: String,
         wireText: String,
         replyParentMessageId: String?,
     ) {
         scope.launch {
             runCatching {
                 withAuthenticationRetry { context ->
+                    check(context.session.userId == session.userId) { "Аккаунт Twitch изменился" }
                     api.sendMessage(
                         clientId = context.session.clientId,
                         token = context.accessToken,
@@ -3936,6 +4142,7 @@ class FerventioController(
                 channelAttention = state.channelAttention - channel.id,
             )
         }
+        purgeBookmarks(channel.id)
         scope.launch { runCatching { historyRepository.clearChannel(channel.id) } }
         showNotice("Локальные сообщения #${channel.displayName} очищены")
     }
@@ -3994,12 +4201,13 @@ class FerventioController(
     }
 
     fun deleteMessage(message: ChatMessage) = moderateChannel(message.channelId) {
+        val twitchId = message.serverMessageId?.takeIf(String::isNotBlank) ?: message.id
         api.deleteMessage(
             clientId = it.session.clientId,
             token = it.accessToken,
             broadcasterId = message.channelId,
             moderatorId = it.session.userId,
-            messageId = message.id,
+            messageId = twitchId,
         )
         markMessageDeleted(message.channelId, message.id)
         runCatching {
@@ -4014,6 +4222,11 @@ class FerventioController(
     }
 
     fun refreshPinnedMessage(channelId: String) {
+        if (!appForeground || !networkAvailable || pinnedMessageRefreshJobs[channelId]?.isActive == true) return
+        requestPinnedMessage(channelId)
+    }
+
+    private fun requestPinnedMessage(channelId: String) {
         val generation = pinnedMessageRequestGenerations
             .computeIfAbsent(channelId) { AtomicLong(0L) }
             .incrementAndGet()
@@ -4092,7 +4305,7 @@ class FerventioController(
             moderatorId = context.session.userId,
             messageId = messageId,
         )
-        refreshPinnedMessage(message.channelId)
+        requestPinnedMessage(message.channelId)
         showNotice("Сообщение закреплено")
     }
 
@@ -4229,7 +4442,7 @@ class FerventioController(
                 stopAllChatTransports()
                 stopTokenValidation()
                 stopAuthenticatedJobs()
-                tokenStore.clear()
+                tokenStore.requireReauthorization()
                 settingsStore.clearPendingAuth()
                 backendCredential = null
                 credentials = null
@@ -4565,7 +4778,7 @@ class FerventioController(
 
     private suspend fun restoreAnonymousChannelsAndConnect(
         warning: String? = null,
-        reauthorizationRequired: Boolean = false,
+        reauthorizationRequired: Boolean = tokenStore.reauthorizationRequired,
         expectedBootstrapGeneration: Long? = null,
     ) {
         anonymousRestoreMutex.withLock {
@@ -4987,6 +5200,9 @@ class FerventioController(
         val replacement = oldChannel.copy(id = roomId)
         remapAnonymousChannel(oldChannel.id, replacement)
         scope.launch {
+            if (oldChannel.id.startsWith(ANONYMOUS_CHANNEL_ID_PREFIX)) {
+                runCatching { historyRepository.remapAttentionChannel(oldChannel.id, replacement.id) }
+            }
             runCatching { historyRepository.saveChannel(replacement) }
             refreshAnonymousChatAssets()
         }
@@ -5012,6 +5228,21 @@ class FerventioController(
                 visibleChannelIds = state.visibleChannelIds.mapTo(linkedSetOf()) { if (it == oldId) replacement.id else it },
                 channelTabTitles = state.channelTabTitles.remap(),
                 channelAttention = state.channelAttention.remap(),
+                userCard = state.userCard.data?.takeIf { it.channelId == oldId }?.let { card ->
+                    state.userCard.copy(
+                        isLoading = false,
+                        data = card.copy(
+                            channelId = replacement.id,
+                            recentMessages = card.recentMessages.map { it.copy(channelId = replacement.id) },
+                        ),
+                    )
+                } ?: state.userCard,
+                attentionEntries = mapLegacyListIfChanged(state.attentionEntries) { entry ->
+                    if (entry.channelId == oldId) entry.copy(channelId = replacement.id) else entry
+                } ?: state.attentionEntries,
+                notificationPreferences = state.notificationPreferences.copy(
+                    channelOverrides = state.notificationPreferences.channelOverrides.remap(),
+                ),
                 messageNavigationTargets = state.messageNavigationTargets.remap(),
                 messagesByChannel = messages,
                 scrollPositionsByChannel = state.scrollPositionsByChannel[oldId]?.let { position ->
@@ -5020,7 +5251,10 @@ class FerventioController(
                 } ?: state.scrollPositionsByChannel,
                 draftsByChannel = state.draftsByChannel.remap(),
                 sentMessageHistoryByChannel = state.sentMessageHistoryByChannel.remap(),
-                replyComposerTargets = state.replyComposerTargets.remap(),
+                replyComposerTargets = state.replyComposerTargets[oldId]?.let { target ->
+                    (state.replyComposerTargets - oldId) +
+                        (replacement.id to target.copy(channelId = replacement.id, channelLogin = replacement.login))
+                } ?: state.replyComposerTargets,
                 rateLimitsByChannel = state.rateLimitsByChannel.remap(),
                 badgeAssetsByChannel = state.badgeAssetsByChannel.remap(),
                 frankerFaceZChannelBadgesByChannel = state.frankerFaceZChannelBadgesByChannel.remap(),
@@ -5034,6 +5268,9 @@ class FerventioController(
             settingsStore.pinnedChannelIds = updated.pinnedChannelIds
             settingsStore.recentChannelIds = updated.recentChannelIds
             settingsStore.channelTabTitles = updated.channelTabTitles
+            if (updated.notificationPreferences != state.notificationPreferences) {
+                settingsStore.notificationPreferences = updated.notificationPreferences
+            }
             settingsStore.draftsByChannel = updated.draftsByChannel
             settingsStore.sentMessageHistoryByChannel = updated.sentMessageHistoryByChannel
             settingsStore.workspaceLayoutJson = WorkspaceLayoutCodec.encode(updated.workspaceLayout)
@@ -5203,7 +5440,10 @@ class FerventioController(
                     historyErrorMessage = cachedError,
                 )
             }
-            normalizeChannelPreferences(cachedChannels, cachedSelected?.id)
+            // A partial cache must not erase the selected login or layout of uncached channels.
+            if (savedLogins.all { it.lowercase() in cachedByLogin }) {
+                normalizeChannelPreferences(cachedChannels, cachedSelected?.id)
+            }
             cachedSelected?.let { channel -> scheduleRecentMessagesLoad(listOf(channel)) }
         }
 
@@ -5260,25 +5500,19 @@ class FerventioController(
             ?.takeIf { cachedIds == refreshedIds }
             ?: loadHistorySnapshot(channels)
         val (savedMessages, savedScrollPositions, historyError) = historySnapshot
-        val selected = selectedLogin
-            ?.let { login -> channels.firstOrNull { it.login.equals(login, ignoreCase = true) } }
-            ?: channels.firstOrNull()
-
-        mutableState.update {
-            it.copy(
-                channels = channels,
-                selectedChannelId = selected?.id,
-                messagesByChannel = channels.associate { channel ->
-                    channel.id to savedMessages[channel.id].orEmpty().takeLast(MAX_MESSAGES_PER_CHANNEL)
-                },
-                scrollPositionsByChannel = savedScrollPositions,
-                isBootstrapping = false,
-                isChannelsLoading = false,
-                isHistoryLoading = false,
-                restoredHistoryMessageCount = savedMessages.values.sumOf { messages -> messages.size },
-                historyErrorMessage = historyError ?: it.historyErrorMessage,
+        val preferredLogin = settingsStore.selectedChannelLogin
+        mutableState.update { state ->
+            state.finishChannelRefresh(
+                refreshed = channels,
+                preferredLogin = preferredLogin,
+                cachedIds = cachedIds.toSet(),
+                savedMessages = savedMessages,
+                savedPositions = savedScrollPositions,
+                historyError = historyError,
+                messageLimit = MAX_MESSAGES_PER_CHANNEL,
             )
         }
+        val selected = channels.firstOrNull { it.id == mutableState.value.selectedChannelId }
         normalizeChannelPreferences(channels, selected?.id)
         refreshTwitchChatAssets(session, accessToken, channels)
         savedMessages.values.forEach { messages ->
@@ -5304,18 +5538,19 @@ class FerventioController(
     private fun scheduleRecentMessagesLoad(
         channels: Collection<ChatChannel>,
         force: Boolean = false,
+        refreshIfStale: Boolean = false,
     ) {
-        if (performanceScenarioActive || !settingsStore.recentMessagesEnabled || channels.isEmpty()) return
+        if (!appForeground || !networkAvailable || performanceScenarioActive ||
+            !settingsStore.recentMessagesEnabled || channels.isEmpty()
+        ) return
         val now = System.currentTimeMillis()
         channels.distinctBy { channel -> channel.login.lowercase() }.forEach { requestedChannel ->
             val login = requestedChannel.login.trim().lowercase()
             if (login.isBlank()) return@forEach
-            if (!force && login in recentMessagesLoadedLogins) return@forEach
+            if (!force && !refreshIfStale && login in recentMessagesLoadedLogins) return@forEach
             if (recentMessagesJobs[login]?.isActive == true) return@forEach
             val previousAttempt = recentMessagesLastAttemptAtMillis[login] ?: 0L
             if (!force && now - previousAttempt < RECENT_MESSAGES_RETRY_COOLDOWN_MILLIS) return@forEach
-            recentMessagesLastAttemptAtMillis[login] = now
-
             lateinit var job: Job
             job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
@@ -5328,6 +5563,8 @@ class FerventioController(
                             channel = channel,
                             limit = RECENT_MESSAGES_LIMIT,
                         )
+                        currentCoroutineContext().ensureActive()
+                        if (!settingsStore.recentMessagesEnabled) return@withPermit
                         mergeRecentMessages(channel.login, result.messages)
                         if (result.errorCode == null || result.messages.isNotEmpty()) {
                             recentMessagesLoadedLogins += login
@@ -5351,8 +5588,12 @@ class FerventioController(
                     recentMessagesJobs.remove(login, job)
                 }
             }
-            recentMessagesJobs[login] = job
-            job.start()
+            if (recentMessagesJobs.putIfAbsent(login, job) == null) {
+                recentMessagesLastAttemptAtMillis[login] = now
+                job.start()
+            } else {
+                job.cancel()
+            }
         }
     }
 
@@ -5379,13 +5620,9 @@ class FerventioController(
         }
         ChatMessageTextPreparation.warm(normalized)
 
-        val beforeIds = snapshot.messagesByChannel[channel.id].orEmpty()
-            .asSequence()
-            .map(ChatMessage::id)
-            .toHashSet()
-        val candidatesForHistory = normalized.filter { message -> message.id !in beforeIds }
-
+        var added = emptyList<ChatMessage>()
         mutableState.update { state ->
+            added = emptyList()
             val currentChannel = state.channels.firstOrNull { candidate ->
                 candidate.login.equals(channelLogin, ignoreCase = true)
             } ?: return@update state
@@ -5410,6 +5647,7 @@ class FerventioController(
                 recent = remapped,
                 limit = memoryLimit,
             )
+            added = merged.addedMessages
             if (merged.addedMessages.isEmpty()) {
                 state
             } else {
@@ -5422,21 +5660,11 @@ class FerventioController(
             }
         }
 
-        if (settingsStore.localHistoryEnabled && candidatesForHistory.isNotEmpty()) {
-            val persistedChannel = mutableState.value.channels.firstOrNull { candidate ->
-                candidate.login.equals(channelLogin, ignoreCase = true)
-            }
-            val persistedMessages = persistedChannel?.let { currentChannel ->
-                candidatesForHistory.map { message ->
-                    message.copy(
-                        channelId = currentChannel.id,
-                        channelLogin = currentChannel.login,
-                    )
-                }
-            }.orEmpty()
+        if (added.isEmpty()) return
+        if (settingsStore.localHistoryEnabled) {
             runCatching {
                 historyRepository.saveMessages(
-                    messages = persistedMessages,
+                    messages = added,
                     enabled = true,
                     limitPerChannel = settingsStore.localHistoryLimit,
                     retentionDays = settingsStore.localHistoryRetentionDays,
@@ -5447,7 +5675,7 @@ class FerventioController(
             }
         }
         if (mutableState.value.isAuthenticated && mutableState.value.showAvatars) {
-            candidatesForHistory.forEach { message ->
+            added.forEach { message ->
                 if (message.author.profileImageUrl.isNullOrBlank()) {
                     queueUserProfileHydration(message.userId)
                 }
@@ -5464,8 +5692,12 @@ class FerventioController(
     }
 
     private fun stopRecentMessagesLoads() {
-        recentMessagesJobs.values.forEach(Job::cancel)
-        recentMessagesJobs.clear()
+        recentMessagesJobs.forEach { (login, job) ->
+            if (recentMessagesJobs.remove(login, job)) {
+                job.cancel()
+                recentMessagesLastAttemptAtMillis.remove(login)
+            }
+        }
     }
 
     private fun refreshSelectedTwitchChannelEmotes(
@@ -5877,6 +6109,13 @@ class FerventioController(
                 },
                 errorMessage = update.error?.let { "EventSub: $it" } ?: current.errorMessage,
             )
+        }
+        if (chatRecovery.onStatus(update.status)) {
+            // A snapshot taken before subscriptions were restored can miss the end of the gap.
+            stopRecentMessagesLoads()
+            recentMessagesLoadedLogins.clear()
+            recentMessagesLastAttemptAtMillis.clear()
+            scheduleRecentMessagesLoad(activeRecentMessageChannels())
         }
     }
 
@@ -6307,7 +6546,7 @@ class FerventioController(
         stopAllChatTransports()
         stopTokenValidation()
         stopAuthenticatedJobs()
-        tokenStore.clear()
+        tokenStore.requireReauthorization()
         settingsStore.clearPendingAuth()
         backendCredential = null
         credentials = null
@@ -6390,6 +6629,7 @@ class FerventioController(
                 markMessageDeleted(event.channelId, event.messageId)
             }
             is ChatEvent.UserMessagesCleared -> {
+                purgeBookmarks(event.channelId, userId = event.userId)
                 val atMillis = System.currentTimeMillis()
                 mutableState.update { state ->
                     val updated = markLegacyUserMessagesDeleted(
@@ -6405,6 +6645,7 @@ class FerventioController(
             }
 
             is ChatEvent.ChatCleared -> {
+                purgeBookmarks(event.channelId)
                 mutableState.update { state ->
                     state.copy(messagesByChannel = state.messagesByChannel + (event.channelId to emptyList()))
                 }
@@ -6544,7 +6785,7 @@ class FerventioController(
         val addHighlightToMentions = decoration.isHighlighted && decoration.addToMentions
         val shouldRecordAttention = !isSystemMessage && !decoration.isIgnored &&
             (directMention || addHighlightToMentions)
-        val attentionEntry = if (shouldRecordAttention) {
+        val incomingAttention = if (shouldRecordAttention) {
             AttentionEntry(
                 messageId = enrichedMessage.id,
                 channelId = enrichedMessage.channelId,
@@ -6565,6 +6806,7 @@ class FerventioController(
             null
         }
 
+        var attentionToPersist: AttentionEntry? = null
         mutableState.update { state ->
             val existing = state.messagesByChannel[enrichedMessage.channelId].orEmpty()
             val ownUserId = state.session?.userId
@@ -6606,18 +6848,26 @@ class FerventioController(
             } else {
                 appendBoundedMessage(existing, mergedMessage, memoryLimit)
             }
-            val attention = if (isSystemMessage || isVisibleLive || isOwnMessage) {
+            val change = incomingAttention?.let { reconcileLiveAttention(it, state.attentionEntries) }
+            val attentionEntry = change?.entry
+            attentionToPersist = attentionEntry
+            val mentionDelta = change?.unreadDelta ?: 0
+            val addUnread = !isSystemMessage && !isVisibleLive && !isOwnMessage && attentionEntry?.isRead != true
+            val attention = if (!addUnread && mentionDelta == 0) {
                 state.channelAttention
             } else {
                 val previous = state.channelAttention[enrichedMessage.channelId] ?: ChannelAttention()
-                state.channelAttention + (
-                    enrichedMessage.channelId to previous.copy(
-                        unreadCount = (previous.unreadCount + 1).coerceAtMost(MAX_ATTENTION_COUNT),
-                        mentionCount = (previous.mentionCount + if (shouldRecordAttention) 1 else 0)
-                            .coerceAtMost(MAX_ATTENTION_COUNT),
-                        firstUnreadMessageId = previous.firstUnreadMessageId ?: enrichedMessage.id,
-                    )
-                    )
+                val next = previous.copy(
+                    unreadCount = if (addUnread) (previous.unreadCount + 1).coerceAtMost(MAX_ATTENTION_COUNT)
+                        else previous.unreadCount,
+                    mentionCount = (previous.mentionCount + mentionDelta).coerceIn(0, MAX_ATTENTION_COUNT),
+                    firstUnreadMessageId = previous.firstUnreadMessageId ?: enrichedMessage.id.takeIf { addUnread },
+                )
+                if (next.hasUnread || next.mentionCount > 0) {
+                    state.channelAttention + (enrichedMessage.channelId to next)
+                } else {
+                    state.channelAttention - enrichedMessage.channelId
+                }
             }
             val nextAttentionEntries = if (attentionEntry == null) {
                 state.attentionEntries
@@ -6645,10 +6895,7 @@ class FerventioController(
                 messagesByChannel = state.messagesByChannel + (enrichedMessage.channelId to updated),
                 channelAttention = attention,
                 attentionEntries = nextAttentionEntries,
-                mentionUnreadCount = state.mentionUnreadCount +
-                    if (attentionEntry != null && !attentionEntry.isRead &&
-                        state.attentionEntries.none { it.messageId == attentionEntry.messageId && !it.isRead }
-                    ) 1 else 0,
+                mentionUnreadCount = (state.mentionUnreadCount + mentionDelta).coerceAtLeast(0),
                 messageDecorationsById = when {
                     decoration.isHighlighted || decoration.isIgnored -> {
                         retainedDecorations + (enrichedMessage.id to decoration)
@@ -6695,7 +6942,7 @@ class FerventioController(
             historyWriteQueue.trySend(
                 HistoryWriteRequest(
                     message = enrichedMessage,
-                    attention = attentionEntry,
+                    attention = attentionToPersist,
                 ),
             )
         }
@@ -6795,6 +7042,7 @@ class FerventioController(
     }
 
     private fun markMessageDeleted(channelId: String, messageId: String) {
+        purgeBookmarks(channelId, messageId = messageId)
         val atMillis = System.currentTimeMillis()
         mutableState.update { state ->
             val updated = markLegacyMessageDeleted(
@@ -7024,10 +7272,8 @@ class FerventioController(
         settingsStore.recentChannelIds = recentIds
         settingsStore.channelTabTitles = channelTabTitles
         settingsStore.workspaceLayoutJson = WorkspaceLayoutCodec.encode(layout)
-        val drafts = settingsStore.draftsByChannel.filterKeys(knownIds::contains)
-        val sentHistory = settingsStore.sentMessageHistoryByChannel.filterKeys(knownIds::contains)
-        settingsStore.draftsByChannel = drafts
-        settingsStore.sentMessageHistoryByChannel = sentHistory
+        // The channel list can be a partial cache. Drafts and sent history are already
+        // loaded by freshUiState and are cleared explicitly by removeChannel.
         mutableState.update { state ->
             state.copy(
                 selectedChannelId = resolvedSelectedId,
@@ -7039,8 +7285,6 @@ class FerventioController(
                 channelAttention = state.channelAttention.filterKeys(knownIds::contains),
                 messageNavigationTargets = state.messageNavigationTargets.filterKeys(knownIds::contains),
                 replyComposerTargets = state.replyComposerTargets.filterKeys(knownIds::contains),
-                draftsByChannel = drafts,
-                sentMessageHistoryByChannel = sentHistory,
                 rateLimitsByChannel = state.rateLimitsByChannel.filterKeys(knownIds::contains),
             )
         }
@@ -7183,6 +7427,7 @@ class FerventioController(
         userCardShowBanAction = settingsStore.userCardShowBanAction,
         userCardModerationActionOrder = settingsStore.userCardModerationActionOrder,
         replyNotificationsEnabled = settingsStore.replyNotificationsEnabled,
+        deviceAlerts = settingsStore.deviceAlerts,
         notificationPreferences = settingsStore.notificationPreferences,
         highlightRules = settingsStore.highlightRules,
         ignoreRules = settingsStore.ignoreRules,

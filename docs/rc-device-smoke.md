@@ -51,8 +51,19 @@ Record the tested commit SHA, app version/build number, device model, OS version
 
 ### Android
 
+- Open Add channel with an existing chat-only session. Verify manual entry works, then grant access to followed channels. After Twitch sign-in, verify the full Following screen reopens, live channels appear first and tapping a channel opens its chat. Check that selecting an already open channel switches to it without adding a duplicate. Check that scrolling loads additional follows and preserves the current search. Open Following from the chat menu and return with Back.
+
+- Sign in and open the channel drawer. Verify live channels show viewer counts, including counts above 999. Close the drawer and check that stream polling stops.
+- With recent messages enabled, interrupt connectivity, post from another client and reconnect. Verify the missed message appears once without a notification. Repeat with recent messages disabled and verify no snapshot request is made.
+- Background the app with chat open and verify pinned-message polling stops until the app returns.
+
 - FOSS: verify the build has no Google push dependency and the configured non-Play notification path still behaves as expected.
 - Play: verify notification permission, FCM registration and a notification tap into the expected destination.
+- Pin one of two channels and enable stream starts for favorites only. Check that the pinned channel can alert and the other channel still receives mentions. Change the pin and verify the registration follows it. Disable the filter and check that per-channel rules survive.
+- In Notifications, alternate between Events and Channels. Enable a channel override, mute it, and verify another channel still follows defaults.
+- Set quiet hours spanning midnight. Check that local highlights, replies and remote notifications appear silently during the interval and a sound-only rule stays quiet. At the end time, new alerts should respect the usual sound settings. Equal start and end times should silence the whole day.
+- In both builds, receive a reply that also matches a highlight rule while viewing another channel. Verify one notification, at most one sound and one unread mention. Open it and verify the correct channel and read state.
+- Dismiss the notification and reconnect. Verify replay does not restore it. Send a new message with identical text and verify it alerts again.
 
 ### iPhone
 
@@ -69,6 +80,8 @@ Record the tested commit SHA, app version/build number, device model, OS version
 
 Use a test broadcaster/moderator account only.
 
+- On Android, open Quick moderation from the channel menu. Set a hold delay and try both directions in the practice row. Return to the starting point to cancel. Check that practice sends no commands, even with confirmation disabled.
+- Enable confirmation before using gestures in chat. Verify the proposed action, username and channel, then cancel. Check that a quick reply swipe and a channel swipe still work. Reopen Settings and verify the saved delay and step order.
 - Open User Card and verify timeout, ban/unban, warn and delete-message availability matches the current role/target.
 - Execute one safe moderation mutation and verify the timeline/state updates once.
 - If Polls/Predictions are enabled for the test account, perform a non-destructive create/end flow and verify EventSub reconciliation.

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,9 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Badge
+import androidx.compose.runtime.key
+import io.ferventio.app.R
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -106,12 +110,21 @@ internal fun ModerationScreen(
         ?.takeIf { id -> moderatedChannels.any { it.id == id } }
         ?: state.selectedChannelId?.takeIf { it in state.moderatedChannelIds }
         ?: moderatedChannels.firstOrNull()?.id
+    val heldCounts = remember(state.moderation.autoModQueue) {
+        heldCountsByChannel(state.moderation.autoModQueue)
+    }
+    val nextQueue = remember(moderatedChannels, selectedChannelId, state.moderation.autoModQueue) {
+        nextAutoModChannel(moderatedChannels, selectedChannelId, state.moderation.autoModQueue)
+    }
+    val strings = rememberAppResourceStrings(state.appLanguage)
     var panel by rememberSaveable { mutableStateOf(ModerationPanel.AUTOMOD) }
 
     LaunchedEffect(selectedChannelId) {
         if (selectedChannelId != null && state.moderation.selectedChannelId != selectedChannelId) {
             controller.selectModerationChannel(selectedChannelId)
-        } else if (selectedChannelId != null && state.moderation.chatSettings?.channelId != selectedChannelId) {
+        } else if (selectedChannelId != null && !state.moderation.isLoading &&
+            state.moderation.chatSettings?.channelId != selectedChannelId
+        ) {
             controller.refreshModerationDashboard(selectedChannelId)
         }
     }
@@ -142,6 +155,7 @@ internal fun ModerationScreen(
 
             ModerationChannelPicker(
                 channels = moderatedChannels,
+                heldCounts = heldCounts,
                 selectedChannelId = selectedChannelId,
                 onSelected = controller::selectModerationChannel,
             )
@@ -172,14 +186,27 @@ internal fun ModerationScreen(
                             channelId = selectedChannelId,
                         )
                     }
-                    AutoModPanel(
-                        held = autoModPartition.held,
-                        recent = autoModPartition.recent,
-                        notificationsEnabled = state.moderation.autoModNotificationsEnabled,
-                    onNotificationsChanged = controller::setAutoModNotificationsEnabled,
-                    onDecision = controller::decideAutoModMessage,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (nextQueue != null) {
+                        TextButton(onClick = { controller.selectModerationChannel(nextQueue.id) }) {
+                            VerbatimText(
+                                strings.string(
+                                    R.string.ferventio_automod_next_queue,
+                                    nextQueue.displayName,
+                                    heldCounts.getValue(nextQueue.id),
+                                ),
+                            )
+                        }
+                    }
+                    key(selectedChannelId) {
+                        AutoModPanel(
+                            held = autoModPartition.held,
+                            recent = autoModPartition.recent,
+                            notificationsEnabled = state.moderation.autoModNotificationsEnabled,
+                            onNotificationsChanged = controller::setAutoModNotificationsEnabled,
+                            onDecision = controller::decideAutoModMessage,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
 
                 ModerationPanel.MODES -> ChatModesPanel(
@@ -229,7 +256,7 @@ internal fun AutoModInlineReviewCard(
     onApprove: () -> Unit,
     onDeny: () -> Unit,
 ) {
-    val allowColor = MaterialTheme.colorScheme.primary
+    val allowColor = MaterialTheme.colorScheme.tertiary
     val localizedReason = localizedString(autoModInlineReason(message))
     val publishExplanation = localizedString("Разрешение опубликует сообщение в чате.")
     Surface(
@@ -451,6 +478,7 @@ private fun EmptyModerationState() {
 @Composable
 private fun ModerationChannelPicker(
     channels: List<ChatChannel>,
+    heldCounts: Map<String, Int>,
     selectedChannelId: String?,
     onSelected: (String) -> Unit,
 ) {
@@ -462,12 +490,16 @@ private fun ModerationChannelPicker(
             modifier = Modifier.fillMaxWidth(),
         ) {
             VerbatimText("#${selected.displayName}", modifier = Modifier.weight(1f))
+            heldCounts[selected.id]?.let { count -> Badge { VerbatimText(count.toString()) } }
             Icon(Icons.Default.ArrowDropDown, contentDescription = null)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             channels.forEach { channel ->
                 DropdownMenuItem(
                     text = { VerbatimText("#${channel.displayName}") },
+                    trailingIcon = {
+                        heldCounts[channel.id]?.let { count -> Badge { VerbatimText(count.toString()) } }
+                    },
                     onClick = {
                         expanded = false
                         onSelected(channel.id)
@@ -497,7 +529,7 @@ private fun AutoModPanel(
         HorizontalDivider()
         LazyColumn(
             state = rememberLazyListState(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (held.isEmpty()) {
@@ -505,7 +537,7 @@ private fun AutoModPanel(
                     LocalizedText(
                         "Очередь AutoMod пуста",
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(vertical = 24.dp),
+                        modifier = Modifier.padding(vertical = 14.dp),
                     )
                 }
             } else {
@@ -699,7 +731,7 @@ private fun ChatModesPanel(
             SettingSwitchRow("Уникальный чат", actual.uniqueChatMode) { enabled ->
                 onUpdate(channelId, null, null, null, null, null, null, enabled)
             }
-            HorizontalDivider(Modifier.padding(vertical = 14.dp))
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
             LocalizedText("Опасные действия", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
             OutlinedButton(
                 onClick = { confirmClear = true },
@@ -889,7 +921,7 @@ private fun ModerationUserRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onOpenUser(user.login) }
-            .padding(vertical = 12.dp),
+            .heightIn(min = 48.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -910,7 +942,7 @@ private fun BannedUserRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
-            .padding(vertical = 10.dp),
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -945,7 +977,7 @@ private fun SettingSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 10.dp),
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LocalizedText(title, modifier = Modifier.weight(1f))
@@ -998,7 +1030,7 @@ private fun EmptyListText(text: String) {
     LocalizedText(
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = 24.dp),
+        modifier = Modifier.padding(vertical = 14.dp),
     )
 }
 
@@ -1076,6 +1108,22 @@ private fun peopleTabTitle(tab: ModerationPeopleTab): String = when (tab) {
     ModerationPeopleTab.BANNED -> "Баны"
 }
 
+internal fun heldCountsByChannel(queue: List<AutoModHeldMessage>): Map<String, Int> =
+    queue.asSequence().filter { it.status == AutoModMessageStatus.HELD }
+        .groupingBy { it.channelId }.eachCount()
+
+internal fun nextAutoModChannel(
+    channels: List<ChatChannel>,
+    selectedId: String?,
+    queue: List<AutoModHeldMessage>,
+): ChatChannel? {
+    val eligible = channels.associateBy { it.id }
+    val oldest = queue.asSequence()
+        .filter { it.status == AutoModMessageStatus.HELD && it.channelId != selectedId && it.channelId in eligible }
+        .minByOrNull { it.heldAtMillis } ?: return null
+    return eligible[oldest.channelId]
+}
+
 internal data class AutoModQueuePartition(
     val held: List<AutoModHeldMessage>,
     val recent: List<AutoModHeldMessage>,
@@ -1099,7 +1147,7 @@ internal fun partitionAutoModQueue(
             recent += message
         }
     }
-    return AutoModQueuePartition(held, recent)
+    return AutoModQueuePartition(held.sortedBy { it.heldAtMillis }, recent)
 }
 
 internal fun groupModerationChatters(

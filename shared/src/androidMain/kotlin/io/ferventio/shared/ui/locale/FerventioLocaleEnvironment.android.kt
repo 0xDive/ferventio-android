@@ -4,23 +4,23 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import java.util.Locale
 
 internal actual object LocalFerventioAppLocale {
-    private var defaultLocale: Locale? = null
-
-    @Suppress("DEPRECATION")
     @Composable
     actual infix fun provides(value: String?): ProvidedValue<*> {
-        if (defaultLocale == null) defaultLocale = Locale.getDefault()
-        val locale = value?.let(Locale::forLanguageTag) ?: defaultLocale!!
-        Locale.setDefault(locale)
-        val configuration = Configuration(LocalConfiguration.current).apply {
-            setLocale(locale)
+        val system = LocalConfiguration.current
+        val config = if (value == null) system else Configuration(system).apply {
+            setLocale(Locale.forLanguageTag(value))
         }
-        val resources = LocalContext.current.resources
-        resources.updateConfiguration(configuration, resources.displayMetrics)
-        return LocalConfiguration.provides(configuration)
+        return localizedConfiguration(config)
     }
+}
+
+// Compose Resources reads Locale.current independently of the Android resource configuration.
+// Use the app's resolved locale for both without mutating the Activity's resources.
+fun localizedConfiguration(configuration: Configuration): ProvidedValue<Configuration> {
+    val locale = configuration.locales[0]
+    if (Locale.getDefault() != locale) Locale.setDefault(locale)
+    return LocalConfiguration.provides(configuration)
 }

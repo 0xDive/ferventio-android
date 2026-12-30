@@ -256,6 +256,7 @@ internal enum class SettingsPage {
     ACCOUNT,
     APPEARANCE,
     CHAT,
+    QUICK_MODERATION,
     USER_CARD,
     HISTORY,
     IMAGE_CACHE,
@@ -276,6 +277,7 @@ internal fun SettingsPage.title(strings: AppStrings): String = when (this) {
     SettingsPage.ACCOUNT -> strings.twitchAccount
     SettingsPage.APPEARANCE -> strings.messagesAndAppearance
     SettingsPage.CHAT -> strings.inputAndBehavior
+    SettingsPage.QUICK_MODERATION -> strings.quickModeration
     SettingsPage.USER_CARD -> strings.userCard
     SettingsPage.HISTORY -> strings.localHistory
     SettingsPage.IMAGE_CACHE -> strings.imageCache
@@ -304,12 +306,15 @@ internal fun SettingsScreen(
     onImportSettings: () -> Unit,
     onExportCrashReports: () -> Unit,
     onClearCrashReports: () -> Unit,
+    initialPage: SettingsPage = SettingsPage.ROOT,
     onBack: () -> Unit,
 ) {
     @Suppress("DEPRECATION") // LocalClipboard migration requires suspend clipboard writes.
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
-    val repeatCollapsePreference = rememberRepeatCollapsePreferenceState()
+    val repeatCollapsePreference = rememberChatToggleState()
+    val previewPreference = rememberChatToggleState(CHAT_LINK_PREVIEWS)
+    val swipePreference = rememberChatToggleState(CHAT_REPLY_SWIPE)
     val quickModerationPreference = rememberQuickModerationPreferenceState()
     val uriHandler = LocalUriHandler.current
     val uiScope = rememberCoroutineScope()
@@ -317,7 +322,7 @@ internal fun SettingsScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val settingsListState = rememberLazyListState()
     val settingsListDragged by settingsListState.interactionSource.collectIsDraggedAsState()
-    var page by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
+    var page by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
     var confirmClearHistory by rememberSaveable { mutableStateOf(false) }
     var confirmClearCrashReports by rememberSaveable { mutableStateOf(false) }
     var confirmRevokeDevice by rememberSaveable { mutableStateOf(false) }
@@ -429,7 +434,7 @@ internal fun SettingsScreen(
     val navigateBack = {
         hideKeyboard()
         when (page) {
-            SettingsPage.ROOT -> onBack()
+            initialPage -> onBack()
             SettingsPage.LANGUAGE -> page = SettingsPage.ROOT
             SettingsPage.PRIVACY, SettingsPage.LICENSES -> page = SettingsPage.ABOUT
             else -> page = SettingsPage.ROOT
@@ -496,8 +501,8 @@ internal fun SettingsScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp)
                     .testTag(SETTINGS_PAGE_LIST_TEST_TAG),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 12.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 6.dp, bottom = 12.dp),
             ) {
                 when (page) {
                     SettingsPage.ACCOUNT -> item {
@@ -673,7 +678,7 @@ internal fun SettingsScreen(
 
                     SettingsPage.APPEARANCE -> {
                         item {
-                            FerventioSettingsSection(localizedString("Тема и масштаб")) {
+                            FerventioSettingsSection(localizedString("Тема и масштаб"), compact = true) {
                                 LocalizedText("Тема", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = AppThemeMode.entries,
@@ -697,7 +702,7 @@ internal fun SettingsScreen(
                             }
                         }
                         item {
-                            FerventioSettingsSection(localizedString("Сообщения")) {
+                            FerventioSettingsSection(localizedString("Сообщения"), compact = true) {
                                 LocalizedText("Плотность сообщений", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 ChoiceButtons(
                                     values = MessageDensity.entries,
@@ -755,6 +760,16 @@ internal fun SettingsScreen(
                                     onCheckedChange = repeatCollapsePreference::setEnabled,
                                 )
                                 AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_previews),
+                                    checked = previewPreference.enabled,
+                                    onCheckedChange = previewPreference::setEnabled,
+                                )
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.chat_settings_swipe_reply),
+                                    checked = swipePreference.enabled,
+                                    onCheckedChange = swipePreference::setEnabled,
+                                )
+                                AppearanceSwitch(
                                     label = resourceStrings.string(R.string.chat_settings_show_avatars),
                                     checked = state.showAvatars,
                                     onCheckedChange = controller::setShowAvatars,
@@ -782,7 +797,7 @@ internal fun SettingsScreen(
                             }
                         }
                         item {
-                            FerventioSettingsSection(resourceStrings.string(R.string.chat_emote_section)) {
+                            FerventioSettingsSection(resourceStrings.string(R.string.chat_emote_section), compact = true) {
                                 AppearanceSwitch(
                                     label = resourceStrings.string(R.string.chat_settings_bttv),
                                     checked = state.betterTtvEnabled,
@@ -837,23 +852,41 @@ internal fun SettingsScreen(
                                     checked = state.showComposerEmoteImages,
                                     onCheckedChange = controller::setShowComposerEmoteImages,
                                 )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_quick_ban_setting),
-                                    description = resourceStrings.string(R.string.ferventio_quick_ban_setting_summary),
-                                    checked = quickModerationPreference.showBan,
-                                    onCheckedChange = quickModerationPreference::setShowBan,
-                                )
-                                SettingsSwitchRow(
-                                    title = resourceStrings.string(R.string.ferventio_quick_delete_setting),
-                                    description = resourceStrings.string(R.string.ferventio_quick_delete_setting_summary),
-                                    checked = quickModerationPreference.showDelete,
-                                    onCheckedChange = quickModerationPreference::setShowDelete,
-                                )
-                                ModerationSwipeSettings(quickModerationPreference.swipes, quickModerationPreference::updateSwipes)
                                 LocalizedText(
                                     "Черновик и история отправленных сообщений сохраняются отдельно для каждого канала. На аппаратной клавиатуре ↑/↓ открывают историю, а Tab выбирает подсказку.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsPage.QUICK_MODERATION -> {
+                        item {
+                            FerventioSettingsSection(resourceStrings.string(R.string.quick_mod_gestures), compact = true) {
+                                ModerationSwipeSettings(quickModerationPreference.swipes, quickModerationPreference::updateSwipes)
+                            }
+                        }
+                        item {
+                            FerventioSettingsSection(resourceStrings.string(R.string.quick_mod_buttons), compact = true) {
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.ferventio_moderation_confirm_actions_setting),
+                                    checked = quickModerationPreference.confirmActions,
+                                    onCheckedChange = quickModerationPreference::setConfirmActions,
+                                )
+                                if (!quickModerationPreference.confirmActions) {
+                                    VerbatimText(resourceStrings.string(R.string.quick_mod_immediate),
+                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.ferventio_quick_delete_setting),
+                                    checked = quickModerationPreference.showDelete,
+                                    onCheckedChange = quickModerationPreference::setShowDelete,
+                                )
+                                AppearanceSwitch(
+                                    label = resourceStrings.string(R.string.ferventio_quick_ban_setting),
+                                    checked = quickModerationPreference.showBan,
+                                    onCheckedChange = quickModerationPreference::setShowBan,
                                 )
                             }
                         }
@@ -993,7 +1026,16 @@ internal fun SettingsScreen(
                     }
 
                     SettingsPage.HISTORY -> item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val archive = rememberChatToggleState(VIEWER_PUBLIC_ARCHIVE)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SettingsSection(resourceStrings.string(R.string.logs_title)) {
+                                SettingsSwitchRow(
+                                    title = resourceStrings.string(R.string.logs_archive),
+                                    description = resourceStrings.string(R.string.logs_archive_hint),
+                                    checked = archive.enabled,
+                                    onCheckedChange = archive::setEnabled,
+                                )
+                            }
                             SettingsSection(resourceStrings.string(R.string.ferventio_recent_messages_section)) {
                                 SettingsSwitchRow(
                                     title = resourceStrings.string(R.string.ferventio_recent_messages_enabled),
@@ -1242,7 +1284,7 @@ internal fun SettingsScreen(
                                     ) {
                                         Column(
                                             modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
                                             LocalizedText(
                                                 "Конфликт ревизий",
@@ -1732,7 +1774,7 @@ internal fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmClearHistory = false },
             title = { LocalizedText("Очистить историю?") },
-            text = { LocalizedText("Все сохранённые сообщения и позиции прокрутки будут удалены с устройства.") },
+            text = { VerbatimText(resourceStrings.string(io.ferventio.app.R.string.bookmark_clear)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClearHistory = false

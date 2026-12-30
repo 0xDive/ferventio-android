@@ -1,5 +1,7 @@
 package io.ferventio.app.ui
 
+import io.ferventio.app.twitch.LoadViewerLogs
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,7 +55,6 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -121,6 +122,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -185,6 +187,7 @@ import io.ferventio.app.domain.ComposerAutocomplete
 import io.ferventio.app.domain.ComposerEmoteVisuals
 import io.ferventio.app.domain.ComposerSuggestion
 import io.ferventio.app.domain.ChatFragment
+import io.ferventio.app.R
 import io.ferventio.app.domain.ChatMessage
 import io.ferventio.app.domain.ChatMessageTextPreparation
 import io.ferventio.app.domain.ChatLinkParser
@@ -219,6 +222,8 @@ import io.ferventio.app.domain.ThirdPartyEmoteAsset
 import io.ferventio.app.domain.resolve
 import io.ferventio.app.domain.usageKey
 import io.ferventio.app.domain.ThirdPartyEmoteCatalogResolver
+import io.ferventio.app.data.isTwitchUserId
+import io.ferventio.shared.ui.chat.chatMentionColor
 import io.ferventio.app.domain.UserCardBanState
 import io.ferventio.app.domain.UserCardUiState
 import io.ferventio.app.push.PushCoordinator
@@ -284,6 +289,16 @@ internal fun UserCardDragHandle(
 @Composable
 internal fun UserCardSheet(
     cardState: UserCardUiState,
+    accountId: String?,
+    channelLogin: String?,
+    canReadModLog: Boolean,
+    loadLogs: LoadViewerLogs,
+    channelMessages: List<ChatMessage>,
+    ignoreRules: List<IgnoreRule>,
+    loadStored: (suspend (String) -> List<ChatMessage>)?,
+    onReplyToMessage: (ChatMessage) -> Unit,
+    loadThread: LoadThread? = null,
+    loadViewer: (suspend () -> List<ChatMessage>)? = null,
     isAuthenticated: Boolean,
     showTimestamp: Boolean,
     showBadges: Boolean,
@@ -326,7 +341,9 @@ internal fun UserCardSheet(
     val knownPermanentlyBannedUserIds = LocalKnownPermanentlyBannedUserIds.current
     val userCardStrings = rememberAppStrings(appLanguage)
     val moderationPreferences = rememberQuickModerationPreferenceState()
-    val recentListState = rememberLazyListState()
+    val recentListState = androidx.compose.runtime.key(accountId, cardState.data?.channelId, cardState.data?.user?.id) {
+        rememberLazyListState()
+    }
     val recentListDragged by recentListState.interactionSource.collectIsDraggedAsState()
     val hideKeyboard = {
         keyboardController?.hide()
@@ -416,7 +433,23 @@ internal fun UserCardSheet(
             }
         }
 
-        val color = twitchUserColor(data.recentMessages.firstOrNull()?.color, data.user.id)
+        val notes = LocalViewerNotes.current
+        val personal = notes?.get(data.user.id)
+        val strings = rememberAppResourceStrings(appLanguage)
+        val archive = rememberChatToggleState(VIEWER_PUBLIC_ARCHIVE)
+        val logsAvailable = channelLogin != null && isTwitchUserId(data.user.id)
+        val history = rememberViewerHistory(
+            accountId, data.channelId, data.user.id,
+            canReadModLog = logsAvailable && canReadModLog,
+            useArchive = logsAvailable && archive.enabled,
+            load = loadLogs,
+        )
+        LaunchedEffect(sheetState) {
+            snapshotFlow { sheetState.currentValue }.first { it != SheetValue.Hidden }
+            if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand()
+        }
+        val color = personal?.color?.let { chatMentionColor(it, MaterialTheme.colorScheme.surface) }
+            ?: twitchUserColor(data.recentMessages.firstOrNull()?.color, data.user.id)
         val roleLabel = when (data.role) {
             io.ferventio.app.domain.ChannelUserRole.BROADCASTER -> "Владелец канала"
             io.ferventio.app.domain.ChannelUserRole.MODERATOR -> "Модератор"
@@ -431,14 +464,14 @@ internal fun UserCardSheet(
             ).distinctBy(ChatBadgeAsset::key)
 
         LazyColumn(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().imePadding().testTag("viewer-card-list"),
             userScrollEnabled = !recentListDragged,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 start = 14.dp,
                 end = 14.dp,
                 bottom = 18.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(key = "profile-header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -451,7 +484,7 @@ internal fun UserCardSheet(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         VerbatimText(
-                            data.user.displayName,
+                            personal?.alias?.takeIf { it.isNotBlank() } ?: data.user.displayName,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = color,
@@ -491,47 +524,55 @@ internal fun UserCardSheet(
                 }
             }
 
-            item(key = "profile-details") {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+            if (notes != null && isTwitchUserId(data.user.id)) {
+                item(key = "viewer-note") { ViewerNoteAction(data.user, notes, strings) }
+            }
+
+            if (data.user.createdAt != null || data.followerInfo.followedAt != null ||
+                data.subscriptionStatusHidden || data.subscriberMonths != null || data.isCurrentlySubscribed == true
+            ) {
+                item(key = "profile-details") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                     ) {
-                        data.user.createdAt?.let {
-                            LocalizedText("Аккаунт создан: ${formatProfileDate(it)}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        data.followerInfo.followedAt?.let { followedAt ->
-                            LocalizedText(
-                                "Фолловит с ${formatProfileDate(followedAt)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        when {
-                            data.subscriptionStatusHidden -> LocalizedText(
-                                "Данные подписки скрыты пользователем",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            data.subscriberMonths != null -> {
-                                val months = data.subscriberMonths
-                                val tier = data.subscriberTier
-                                val subscriptionText = when {
-                                    data.isCurrentlySubscribed == false && tier != null ->
-                                        "Ранее подписывался: $months мес., tier $tier"
-                                    data.isCurrentlySubscribed == false -> "Ранее подписывался: $months мес."
-                                    tier != null -> "Подписка: $months мес., tier $tier"
-                                    else -> "Подписка: $months мес."
-                                }
-                                LocalizedText(subscriptionText, style = MaterialTheme.typography.bodySmall)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            data.user.createdAt?.let {
+                                LocalizedText("Аккаунт создан: ${formatProfileDate(it)}", style = MaterialTheme.typography.bodySmall)
                             }
-                            data.isCurrentlySubscribed == true -> LocalizedText(
-                                "Активная подписка",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                            data.followerInfo.followedAt?.let { followedAt ->
+                                LocalizedText(
+                                    "Фолловит с ${formatProfileDate(followedAt)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            when {
+                                data.subscriptionStatusHidden -> LocalizedText(
+                                    "Данные подписки скрыты пользователем",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                data.subscriberMonths != null -> {
+                                    val months = data.subscriberMonths
+                                    val tier = data.subscriberTier
+                                    val subscriptionText = when {
+                                        data.isCurrentlySubscribed == false && tier != null ->
+                                            "Ранее подписывался: $months мес., tier $tier"
+                                        data.isCurrentlySubscribed == false -> "Ранее подписывался: $months мес."
+                                        tier != null -> "Подписка: $months мес., tier $tier"
+                                        else -> "Подписка: $months мес."
+                                    }
+                                    LocalizedText(subscriptionText, style = MaterialTheme.typography.bodySmall)
+                                }
+                                data.isCurrentlySubscribed == true -> LocalizedText(
+                                    "Активная подписка",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }
@@ -545,7 +586,7 @@ internal fun UserCardSheet(
                 LocalizedText("Действия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    item {
+                    if (history.selectedId == null) item {
                         FilledTonalButton(
                             onClick = onReply,
                             enabled = isAuthenticated && (data.sourceMessageId != null || data.recentMessages.isNotEmpty()),
@@ -566,7 +607,7 @@ internal fun UserCardSheet(
                         OutlinedButton(onClick = { clipboardManager.setText(AnnotatedString(data.user.login)) }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null)
                             Spacer(Modifier.width(5.dp))
-                            LocalizedText("Копировать")
+                            VerbatimText(strings.string(R.string.logs_copy_login))
                         }
                     }
                     item {
@@ -612,7 +653,7 @@ internal fun UserCardSheet(
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             LocalizedText(
                                 userCardStrings.moderationTitle,
@@ -673,69 +714,57 @@ internal fun UserCardSheet(
                 }
             }
 
-            item(key = "recent-title") {
-                LocalizedText("Последние сообщения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-
-            if (data.recentMessages.isEmpty()) {
-                item(key = "recent-empty") {
-                    LocalizedText("В локальной истории сообщений нет", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                item(key = "recent-messages") {
-                    val recentMessagesNewestFirst = remember(data.user.id, data.recentMessages) {
-                        data.recentMessages.asReversed()
+            item(key = "recent-messages") {
+                ViewerHistoryList(
+                    history = history,
+                    recent = data.recentMessages,
+                    chat = ViewerChat(
+                        data.channelId, data.user.id, channelMessages, ignoreRules, loadStored, loadThread, loadViewer,
+                        reply = if (isAuthenticated) onReplyToMessage else null,
+                        copy = { clipboardManager.setText(AnnotatedString(it)) },
+                    ),
+                    listState = recentListState,
+                    strings = strings,
+                    showDeleted = showDeletedMessageContent,
+                    showTimestamp = showTimestamp,
+                ) { entry, select ->
+                    val message = entry.message ?: remember(entry, data.user) {
+                        ChatMessage(
+                            id = entry.row.id, channelId = data.channelId, channelLogin = channelLogin.orEmpty(),
+                            author = io.ferventio.app.domain.ChatAuthor(data.user.id, data.user.login, data.user.displayName),
+                            text = entry.row.text, timestamp = java.time.Instant.ofEpochMilli(entry.row.time).toString(),
+                            timestampMillis = entry.row.time,
+                        )
                     }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().height(300.dp),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        LazyColumn(
-                            state = recentListState,
-                            modifier = Modifier.fillMaxSize(),
-                            reverseLayout = true,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 4.dp,
-                                vertical = 6.dp,
-                            ),
-                        ) {
-                            items(
-                                items = recentMessagesNewestFirst,
-                                key = { it.id },
-                                contentType = { it.type.name },
-                            ) { message ->
-                                MessageRow(
-                                    message = message,
-                                    profile = data.user,
-                                    showAvatar = false,
-                                    showBadges = showBadges,
-                                    showTimestamp = showTimestamp,
-                                    showDeletedMessageContent = showDeletedMessageContent,
-                                    animateEmotes = animateEmotes,
-                                    emoteScalePercent = emoteScalePercent,
-                                    messageDensity = messageDensity,
-                                    chatNameStyle = chatNameStyle,
-                                    wrapMessageLines = wrapMessageLines,
-                                    mentionColorArgb = mentionColorArgb,
-                                    renderAssets = userCardRenderAssets,
-                                    frankerFaceZBadges = userCardFfzBadgesByUser[message.userId]
-                                        ?: ImmutableBadgeAssetList.Empty,
-                                    onOpenUser = {},
-                                    onOpenEmote = {
-                                        hideKeyboard()
-                                        emoteDetails = it
-                                    },
-                                    onReply = {},
-                                )
+                    MessageRow(
+                        message = message,
+                        profile = data.user.takeIf { it.id == message.userId },
+                        showAvatar = false,
+                        showBadges = showBadges,
+                        showTimestamp = showTimestamp,
+                        showDeletedMessageContent = showDeletedMessageContent,
+                        animateEmotes = animateEmotes,
+                        emoteScalePercent = emoteScalePercent,
+                        messageDensity = messageDensity,
+                        chatNameStyle = chatNameStyle,
+                        wrapMessageLines = wrapMessageLines,
+                        mentionColorArgb = mentionColorArgb,
+                        renderAssets = userCardRenderAssets,
+                        frankerFaceZBadges = userCardFfzBadgesByUser[message.userId]
+                            ?: ImmutableBadgeAssetList.Empty,
+                        onOpenUser = { select?.invoke() },
+                        onOpenActions = { select?.invoke() },
+                        onOpenReplyThread = {
+                            if (select != null) {
+                                select()
+                                history.threadOpen = true
                             }
-                        }
-                    }
-                    LocalizedText(
-                        "Новые сообщения находятся снизу. Прокручивай вверх, чтобы увидеть более старые.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
+                        },
+                        onOpenEmote = {
+                            hideKeyboard()
+                            emoteDetails = it
+                        },
+                        onReply = { select?.invoke() },
                     )
                 }
             }
