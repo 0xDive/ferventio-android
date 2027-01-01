@@ -83,7 +83,7 @@ jobs:
           )
           echo "key=apple-framework-v1-$TARGET-$CONFIG-$digest" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v6
         id: framework
         with:
           path: ${{ steps.inputs.outputs.path }}
@@ -121,7 +121,7 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@v6
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.framework.outputs.cache-hit != 'true'
         with:
           path: ${{ steps.inputs.outputs.path }}
