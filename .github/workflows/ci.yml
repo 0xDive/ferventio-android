@@ -96,7 +96,7 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
 
-      - uses: gradle/actions/setup-gradle@v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           # Play includes the shared Android dependencies. Do not upload
           # a second snapshot of them per build type from the FOSS runner.
